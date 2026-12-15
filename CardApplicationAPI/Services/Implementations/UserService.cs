@@ -1,4 +1,5 @@
-﻿using CardApplicationAPI.Models;
+﻿using CardApplicationAPI.Helpers;
+using CardApplicationAPI.Models;
 using CardApplicationAPI.Models.ResponseModel;
 using CardApplicationAPI.Repositories.Interfaces;
 using CardApplicationAPI.Services.Interfaces;
@@ -18,12 +19,18 @@ namespace CardApplicationAPI.Services.Implementations
             "id", "username", "fullName", "nickName", "phoneNumber", "role", "createdat", "updatedat"
         };
 
+        private static readonly HashSet<string> AllowedDateFields = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "createdAt", "updatedAt"
+        };
+
         public async Task<InternalActionResult<PaginatedResult<Users>>> GetAllAsync(
             PaginationParams pagination,
             string? search = null,
             string? role = null,
             string? sortBy = null,
-            string? sortDir = null)
+            string? sortDir = null,
+            DateFilterParams? dateFilter = null)
         {
             string? normalizedRole = null;
             if (!string.IsNullOrWhiteSpace(role))
@@ -42,7 +49,11 @@ namespace CardApplicationAPI.Services.Implementations
             if (sortDir != null && sortDir != "asc" && sortDir != "desc")
                 return FactoryResponse<PaginatedResult<Users>>.CreateFail("SortDir must be asc or desc.", ApplicationActionStatusCodes.ValidationFailed);
 
-            var result = await _repository.GetAllAsync(pagination, search, normalizedRole, sortBy, sortDir);
+            var dateValidation = DateFilterHelper.Resolve(dateFilter, "createdAt", AllowedDateFields, out var resolvedDate);
+            if (dateValidation != null)
+                return FactoryResponse<PaginatedResult<Users>>.CreateFail(dateValidation, ApplicationActionStatusCodes.ValidationFailed);
+
+            var result = await _repository.GetAllAsync(pagination, search, normalizedRole, sortBy, sortDir, resolvedDate);
             result.Items = result.Items.ToList();
             foreach (var user in result.Items)
                 user.Password = string.Empty;

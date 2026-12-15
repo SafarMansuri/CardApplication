@@ -10,7 +10,8 @@ namespace CardApplicationAPI.Repositories.Interfaces
             string? search = null,
             string? transactionType = null,
             string? sortBy = null,
-            string? sortDir = null);
+            string? sortDir = null,
+            ResolvedDateFilter? dateFilter = null);
         Task<CashLedger?> GetByIdAsync(long id);
         Task<PaginatedResult<CashLedger>> GetByTypeAsync(string transactionType, PaginationParams pagination);
         Task<CashLedger> CreateAsync(CashLedger model);

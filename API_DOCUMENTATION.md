@@ -29,6 +29,32 @@ Swagger UI is available at `/swagger` when running the API locally.
 
 ---
 
+## Shared Date Filter Parameters
+
+All paginated grid endpoints (`Users`, `CardInfo`, `PaymentInfo`, `StockItem`, `StockPaymentInfo`, `CashLedger`, `BankAccount`, `BankTransaction`, `BankTransaction/account/{accountId}`, `ExcelImports`) and live Excel export endpoints (`CardInfo/export`, `StockItem/export`) support a consistent set of optional date-filter query parameters:
+
+| Parameter | Type | Description |
+|---|---|---|
+| `fromDate` | `string` (ISO) | Inclusive lower bound (`>=`). Accepts date-only `yyyy-MM-dd` or full ISO 8601 datetime (`yyyy-MM-ddTHH:mm:ss`, `...Z`, or `...+05:30`). |
+| `toDate` | `string` (ISO) | Upper bound. Date-only `yyyy-MM-dd` includes the entire end day (`< toDate + 1 day`, so entries up to `23:59:59` match); full ISO datetimes with a time component use an inclusive bound (`<= toDate`). |
+| `datePreset` | `string` | Quick calendar preset (case-insensitive): `today`, `yesterday`, `last7days`, `last30days`, `thisMonth`, `lastMonth`, `thisQuarter`, `thisYear`, or `custom`. Cannot be combined with `fromDate`/`toDate` unless `datePreset=custom`. |
+| `tzOffsetMinutes` | `int` | Optional minutes ahead of UTC (`-720` to `840`, default `0`) used to compute local calendar dates for `datePreset` (e.g. `330` for IST `UTC+5:30`). |
+| `dateField` | `string` | Optional column selector (case-insensitive) for entities with multiple date columns. Defaults to each endpoint's primary business date when omitted. |
+
+Behavior & validation:
+- Passing only `fromDate` filters "on or after"; passing only `toDate` filters "on or before"; passing `fromDate == toDate` filters a single exact day.
+- Rows where a nullable date column is `NULL` are excluded while a date range is active and included when no date filter is supplied.
+- Malformed dates, `fromDate > toDate`, unknown `datePreset` or `dateField`, combining non-`custom` `datePreset` with `fromDate`/`toDate`, or out-of-range `tzOffsetMinutes` return HTTP `400`.
+- Dashboard and summary/KPI endpoints remain all-time.
+
+Examples:
+- Custom range: `/api/CardInfo?fromDate=2026-12-01&toDate=2026-12-15`
+- Single day: `/api/CashLedger?fromDate=2026-12-15&toDate=2026-12-15`
+- Preset with IST timezone: `/api/BankTransaction?datePreset=thisMonth&tzOffsetMinutes=330`
+- Alternate date column: `/api/StockItem?fromDate=2026-12-01&toDate=2026-12-15&dateField=outDate`
+
+---
+
 ## Authentication
 
 ### POST /api/Auth/login
@@ -123,6 +149,7 @@ Query parameters:
 - `role` (optional, `Master`, `Admin`, or `User`; invalid values return HTTP 400)
 - `sortBy` (optional, one of `id`, `username`, `fullName`, `nickName`, `phoneNumber`, `role`, `createdat`, `updatedat`; invalid values return HTTP 400)
 - `sortDir` (optional, `asc` or `desc`)
+- Shared date filter parameters (`fromDate`, `toDate`, `datePreset`, `tzOffsetMinutes`, `dateField` — default `createdAt`, allowed: `createdAt`, `updatedAt`)
 
 Example: `/api/Users?pageNumber=1&pageSize=25&search=john&role=User&sortBy=username&sortDir=asc`
 
@@ -199,6 +226,7 @@ Query parameters:
 - `limitUsed` (optional, `true` or `false`)
 - `sortBy` (optional, one of `id`, `date`, `partyName`, `cardName`, `cardNumber`, `bankName`, `deduction`, `profit`, `pos`, `model`, `swipePerson`, `merchant`, `limitUsed`, `isSettled`, `settledAt`, `createdat`, `updatedat`)
 - `sortDir` (optional, `asc` or `desc`, default `desc`)
+- Shared date filter parameters (`fromDate`, `toDate`, `datePreset`, `tzOffsetMinutes`, `dateField` — default `date`, allowed: `date`, `settledAt`, `createdAt`)
 
 Example: `/api/CardInfo?pageNumber=1&pageSize=20&search=hdfc&isSettled=false&sortBy=date&sortDir=desc`
 
@@ -246,7 +274,23 @@ Update card info record.
 
 Delete card info record.
 
-Creating, updating, or deleting CardInfo recalculates the corresponding party's PaymentInfo summary in the same database transaction. If a CardInfo record moves to another PartyName, both the old and new party summaries are recalculated.
+### GET /api/CardInfo/import-template
+
+Download the styled Excel import template (`CardSwipe_Import_Template.xlsx`) with bold 13pt yellow headers, sample rows, `Limit Used` (`Yes`/`No`) dropdown, and an `Instructions` sheet.
+
+### POST /api/CardInfo/import
+
+Upload a `.xlsx` file (`multipart/form-data`, form field name `file`, max 10 MB, max 5,000 rows) to bulk-insert card swipes.
+
+- **All-or-nothing validation**: Every row is validated before any insert. If any row has an error, HTTP `400` is returned with `resultObject.errors` (`[{ rowNumber, column, message }]`) and **0 rows** are saved.
+- **Automatic sync & archival**: On success, all rows are inserted, affected parties' `PaymentInfo` summaries are synchronized (respecting `limitUsed = true`), and the original `.xlsx` file is archived in `ExcelImportFiles` for future download.
+- Response `resultObject`: `{ importFileId, module, fileName, fileSizeBytes, rowsImported, uploadedByUserId, uploadedByUsername, uploadedAt, errors }`.
+
+### GET /api/CardInfo/export
+
+Export live `CardInfo` rows to a styled `.xlsx` workbook. Supports the same optional query filters as `GET /api/CardInfo` (`search`, `isSettled`, `limitUsed`, `sortBy`, `sortDir`, plus shared date filter parameters with `dateField` in `date`, `settledAt`, `createdAt`).
+
+Creating, updating, or deleting CardInfo recalculates the corresponding party's PaymentInfo summary in the same database transaction. Only swipes with `"limitUsed": true` create or contribute to `PaymentInfo` and `mark-paid` settlement; swipes with `"limitUsed": false` (the default if omitted) remain in `CardInfo` and count in Dashboard `totalSwipes` / `totalPartyProfit`, stay editable/deletable, and do not add to pending party payments. If a CardInfo record moves to another PartyName, both the old and new party summaries are recalculated.
 
 ---
 
@@ -254,11 +298,11 @@ Creating, updating, or deleting CardInfo recalculates the corresponding party's 
 
 Base route: /api/PaymentInfo
 
-PaymentInfo is a lifetime party-level summary maintained automatically from CardInfo. There is one row per PartyName. New swipes begin pending; an Admin or Master can settle all currently pending swipes. Settled CardInfo rows cannot be updated or deleted.
+PaymentInfo is a lifetime party-level summary maintained automatically from CardInfo rows where `limitUsed = true`. There is one row per PartyName with at least one `limitUsed = true` swipe. New `limitUsed = true` swipes begin pending; an Admin or Master can settle all currently pending `limitUsed = true` swipes. Settled CardInfo rows cannot be updated or deleted, while `limitUsed = false` swipes are excluded from `PaymentInfo` and `mark-paid` and remain editable/deletable.
 
 ### GET /api/PaymentInfo
 
-Get paginated party summaries. Accepts `pageNumber`, `pageSize`, optional exact `partyName`, and optional `status=Pending|Paid`. Unsupported status values return HTTP 400.
+Get paginated party summaries. Accepts `pageNumber`, `pageSize`, optional exact `partyName`, optional `status=Pending|Paid`, and shared date filter parameters (`fromDate`, `toDate`, `datePreset`, `tzOffsetMinutes`, `dateField` — default `date`, allowed: `date`, `lastPaidAt`, `createdAt`, `updatedAt`). Unsupported status or date filter values return HTTP 400.
 
 Example: `/api/PaymentInfo?pageNumber=1&pageSize=20&partyName=Vendor%20A&status=Pending`
 
@@ -273,6 +317,45 @@ Summary calculations are:
 - `pendingAmount` = `totalAmount - paidAmount`
 - `paymentStatus` = `Paid` when pending amount is zero, otherwise `Pending`
 - latest CardInfo supplies the representative date/card/merchant/swipe-person/remarks fields
+
+### GET /api/PaymentInfo/analytics
+
+Get party-wise performance analytics and top-earning customers across **all** `CardInfo` swipes (both `limitUsed = true` and `limitUsed = false`). Accepts `pageNumber`, `pageSize`, plus optional query parameters:
+
+- `search` (case-insensitive contains match on `partyName`)
+- `status` (`Pending`, `Paid`, or `No Limit Used` / `NoLimitUsed`; invalid values return HTTP 400)
+- `sortBy` (`totalProfit` default, `totalAmount`, `uniqueCardsCount`, `totalSwipes`, `profitMarginPct`, `paidAmount`, `pendingAmount`, `partyName`, `lastSwipeDate`)
+- `sortDir` (`desc` default, or `asc`)
+- `topCount` (number of top customers returned in `topParties`, default `5`, range `1`–`20`)
+- Shared date filter parameters (`fromDate`, `toDate`, `datePreset`, `tzOffsetMinutes`, `dateField` — default `date`, allowed: `date`, `settledAt`, `createdAt`)
+
+Example: `/api/PaymentInfo/analytics?topCount=5&datePreset=thisMonth&sortBy=totalProfit&sortDir=desc`
+
+Response `result` contains:
+
+- `overview`: `{ totalParties, totalUniqueCards, totalSwipes, totalAmount, totalProfit, totalPaidAmount, totalPendingAmount }`
+- `topParties`: top `topCount` parties ranked by `totalProfit` descending for the selected date range
+- `parties`: paginated, filtered, sorted list of `PartyPerformanceItem` entries, each containing `paymentInfoId` (`null` if the party only has `limitUsed = false` swipes), `rank` (1-based profit rank across all parties in the date range), `partyName`, `uniqueCardsCount`, `banks`, `totalSwipes`, `limitUsedSwipes`, `totalAmount`, `totalProfit`, `avgProfitPerSwipe`, `profitMarginPct`, `profitSharePct`, `paidAmount`, `pendingAmount`, `paymentStatus`, `lastSwipeDate`, and `lastPaidAt`
+
+### GET /api/PaymentInfo/{id}
+
+Get click-on-party detail and per-card breakdown for a party summary (`id`). Accepts optional shared date filter parameters (`fromDate`, `toDate`, `datePreset`, `tzOffsetMinutes`, `dateField` — default `date`, allowed: `date`, `settledAt`, `createdAt`). Returns HTTP 404 if the summary does not exist.
+
+Response `result` contains:
+
+- `summary`: the party's lifetime `PaymentInfo` summary
+- Party metrics (for the selected date range across all swipes): `uniqueCardsCount`, `totalSwipes`, `limitUsedSwipes`, `nonLimitUsedSwipes`, `totalAmount`, `totalProfit`, `avgProfitPerSwipe`, `profitMarginPct`, `profitSharePct`, `paidAmount`, `pendingAmount`, `settledBatchesCount`, `firstSwipeDate`, `lastSwipeDate`
+- `cards`: per-card breakdown deduplicated by normalized `cardNumber` and sorted by `totalProfit` descending (`cardNumber`, `cardName`, `bankName`, `swipeCount`, `totalAmount`, `totalProfit`, `paidAmount`, `pendingAmount`, `lastUsedDate`)
+
+### GET /api/PaymentInfo/{id}/transactions
+
+Get paginated `CardInfo` swipe transactions for the exact party belonging to `PaymentInfo` summary `{id}` (never matches partial party names). Accepts `pageNumber`, `pageSize`, `search` (matches `cardNumber`, `cardName`, `bankName`, `model`, `imei`, `merchant`, `swipePerson`, `remarks`), `isSettled`, `limitUsed`, `sortBy` (same fields as `GET /api/CardInfo`, default `date`), `sortDir` (`desc` default, or `asc`), and shared date filter parameters (`dateField` default `date`, allowed: `date`, `settledAt`, `createdAt`). Returns HTTP 404 if the summary does not exist.
+
+### GET /api/PaymentInfo/{id}/history
+
+Get paginated settlement/payment history batches for the party belonging to `PaymentInfo` summary `{id}`, derived directly from settled `limitUsed = true` `CardInfo` rows grouped by `settledAt` (newest first, no extra table required). Accepts `pageNumber`, `pageSize`, and shared date filter parameters (`dateField` default `settledAt`, allowed: `settledAt`, `date`). Returns HTTP 404 if the summary does not exist.
+
+Each history item contains `settledAt`, `swipeCount`, `uniqueCardsCount`, `amountPaid`, `profitInBatch`, `firstSwipeDate`, `lastSwipeDate`, `paidByUserId`, `paidByUsername` (populated for the latest batch matching `summary.lastPaidAt`, `null` for earlier derived batches), and `cardInfoIds`.
 
 ### PATCH /api/PaymentInfo/{id}/mark-paid
 
@@ -295,6 +378,7 @@ Get a paginated list of stock items. Accepts `pageNumber` (default `1`), `pageSi
 - `inOut` (`IN` or `OUT`; invalid values return HTTP 400)
 - `sortBy` (`id`, `no`, `inDate`, `outDate`, `imei`, `colour`, `model`, `gstMrp`, `amount`, `partyName`, `payment`, `inOut`, `status`, `soldTo`, `remarks`, `paymentStatus`, `createdAt`, `updatedAt`)
 - `sortDir` (`asc` or `desc`, default `desc`)
+- Shared date filter parameters (`fromDate`, `toDate`, `datePreset`, `tzOffsetMinutes`, `dateField` — default `effective`, allowed: `effective`, `inDate`, `outDate`, `createdAt`). With `effective`, `IN` rows use `inDate` (fallback `outDate`/`createdAt`) and `OUT` rows use `outDate` (fallback `inDate`/`createdAt`).
 
 Every `StockItem` response includes `paymentStatus` (`Pending` or `Completed`) synchronized from its `StockPaymentInfo` obligation.
 
@@ -347,6 +431,47 @@ Update stock item.
 
 Delete stock item.
 
+### GET /api/StockItem/import-template
+
+Download the styled Excel import template (`StockItems_Import_Template.xlsx`) with bold 13pt yellow headers, sample rows, `IN/OUT` and `Status` dropdowns, and an `Instructions` sheet.
+
+### POST /api/StockItem/import
+
+Upload a `.xlsx` file (`multipart/form-data`, form field name `file`, max 10 MB, max 5,000 rows) to bulk-insert stock items.
+
+- **All-or-nothing validation**: Validates `No`, `IN/OUT` (`IN`/`OUT`), positive `Amount`, `Party Name` (for `IN`), `Sold To` (for `OUT`), optional dates, and non-negative `GST/MRP`. Any error returns HTTP `400` with `resultObject.errors` and saves **0 rows**.
+- **Automatic sync & archival**: On success, inserts all `StockItems`, creates each item's synchronized `StockPaymentInfo` obligation (`Payable` / `Receivable`, `Pending`), and archives the uploaded `.xlsx` file in `ExcelImportFiles`.
+
+### GET /api/StockItem/export
+
+Export live `StockItem` rows (including `Payment Status`) to a styled `.xlsx` workbook. Supports the same optional query filters as `GET /api/StockItem` (`search`, `status`, `inOut`, `sortBy`, `sortDir`, plus shared date filter parameters with `dateField` in `effective`, `inDate`, `outDate`, `createdAt`).
+
+---
+
+## Excel Imports Archive
+
+Base route: `/api/ExcelImports` (Requires authentication; all roles allowed)
+
+Stores every successfully imported `.xlsx` file so users can audit and re-download the exact uploaded spreadsheet later. Files are currently persisted in SQL Server `VARBINARY(MAX)` behind `IExcelFileStorage` (ready to swap to Azure Blob Storage with no API or schema change).
+
+### GET /api/ExcelImports
+
+Get a paginated list of archived Excel import files (newest first). Never returns raw binary bytes in list responses.
+
+Query parameters:
+
+- `pageNumber` (optional, default `1`, minimum `1`)
+- `pageSize` (optional, default `10`, range `1`-`100`)
+- `module` (optional, `CardInfo` or `StockItem`; invalid values return HTTP 400)
+- `search` (optional, case-insensitive contains match on `originalFileName` or `uploadedByUsername`)
+- Shared date filter parameters (`fromDate`, `toDate`, `datePreset`, `tzOffsetMinutes`, `dateField` — default/only value `uploadedAt`)
+
+Each item returns `{ id, module, originalFileName, contentType, fileSizeBytes, rowsImported, storageProvider, uploadedByUserId, uploadedByUsername, uploadedAt }`.
+
+### GET /api/ExcelImports/{id}/download
+
+Download the exact archived `.xlsx` file by import ID (`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`). Returns HTTP `404` if not found.
+
 ---
 
 ## Stock Payment Info
@@ -359,7 +484,7 @@ StockItem validation requires `IN` or `OUT`, a positive amount, PartyName for IN
 
 ### GET /api/StockPaymentInfo
 
-Returns paginated obligations. Filters: `partyName`, `inOut=IN|OUT`, `paymentType=Payable|Receivable`, and `status=Pending|Completed`.
+Returns paginated obligations. Filters: `partyName`, `inOut=IN|OUT`, `paymentType=Payable|Receivable`, `status=Pending|Completed`, plus shared date filter parameters (`fromDate`, `toDate`, `datePreset`, `tzOffsetMinutes`, `dateField` — default `date`, allowed: `date`, `completedAt`, `createdAt`).
 
 ### GET /api/StockPaymentInfo/{id}
 
@@ -415,6 +540,7 @@ Get a paginated list of cash ledger entries. Accepts `pageNumber` (default `1`),
 - `transactionType` (`OPENING`, `IN`, or `OUT`; invalid values return HTTP 400)
 - `sortBy` (`id`, `transactionDate`, `transactionType`, `name`, `amount`, `remarks`, `createdOn`, `createdBy`)
 - `sortDir` (`asc` or `desc`, default `desc` by transaction date and ID)
+- Shared date filter parameters (`fromDate`, `toDate`, `datePreset`, `tzOffsetMinutes`, `dateField` — default `transactionDate`, allowed: `transactionDate`, `createdOn`)
 
 The `resultObject` contains `items` and `pagination` metadata.
 
@@ -493,6 +619,7 @@ List bank accounts, including inactive accounts. Accepts `pageNumber` (default `
 - `isActive` (`true` or `false`)
 - `sortBy` (`id`, `accountName`, `bankName`, `accountNo`, `isActive`, `createdAt`, `updatedAt`)
 - `sortDir` (`asc` or `desc`)
+- Shared date filter parameters (`fromDate`, `toDate`, `datePreset`, `tzOffsetMinutes`, `dateField` — default `createdAt`, allowed: `createdAt`, `updatedAt`)
 
 The `resultObject` contains `items` and `pagination` metadata.
 
@@ -537,11 +664,11 @@ Delete an account. Its own bank transactions are deleted, and references to it f
 
 ### GET /api/BankAccount/summary/total
 
-Return one decimal value containing the total current balance across all bank accounts.
+Return one decimal value containing the total current balance across all **active** (`isActive = true`) bank accounts. Inactive bank accounts are excluded from this total.
 
 ### GET /api/BankAccount/summary/accounts
 
-Return a paginated list of accounts with opening, incoming, outgoing, transfer-in, transfer-out, and current balances. Accepts `pageNumber` (optional, default `1`) and `pageSize` (optional, default `10`, range `1`-`100`). Balances are calculated from transaction rows; no balance columns are maintained on the account.
+Return a paginated list of all accounts (active and inactive) with opening, incoming, outgoing, transfer-in, transfer-out, and current balances. Accepts `pageNumber` (optional, default `1`) and `pageSize` (optional, default `10`, range `1`-`100`). Balances are calculated from transaction rows; no balance columns are maintained on the account.
 
 ```text
 CurrentBalance = OpeningBalance + TotalIn + TransferIn - TotalOut - TransferOut
@@ -565,6 +692,7 @@ List transactions, newest transaction date and ID first by default. Accepts `pag
 - `transactionType` (one or more comma-separated values from `OPENING, IN, OUT, TRANSFER_IN, TRANSFER_OUT`; invalid values return HTTP 400)
 - `sortBy` (`id`, `accountId`, `relatedAccountId`, `transactionDate`, `transactionType`, `amount`, `referenceNo`, `remarks`, `createdAt`, `updatedAt`, `accountName`, `bankName`)
 - `sortDir` (`asc` or `desc`, default `desc`)
+- Shared date filter parameters (`fromDate`, `toDate`, `datePreset`, `tzOffsetMinutes`, `dateField` — default `transactionDate`, allowed: `transactionDate`, `createdAt`)
 
 The `resultObject` contains `items` and `pagination` metadata.
 
@@ -574,7 +702,7 @@ Get one transaction by ID, including its account and optional related account de
 
 ### GET /api/BankTransaction/account/{accountId}
 
-List transactions belonging to the specified account. Supports the same `search`, comma-separated `transactionType`, `sortBy`, `sortDir`, `pageNumber`, and `pageSize` parameters as `GET /api/BankTransaction`.
+List transactions belonging to the specified account. Supports the same `search`, comma-separated `transactionType`, `sortBy`, `sortDir`, `pageNumber`, `pageSize`, and shared date filter parameters (`dateField` in `transactionDate`, `createdAt`) as `GET /api/BankTransaction`.
 
 ### POST /api/BankTransaction
 
@@ -629,14 +757,14 @@ Base route: `/api/Dashboard` (Restricted to `Admin` and `Master` roles)
 
 Returns consolidated financial and inventory metrics:
 
-- `totalBankBalance`, `totalAvailableCash`, `totalSwipes`, `totalPartyProfit`, `totalStockItems` (count of all `StockItems` rows), `totalPendingPartyPayment`
+- `totalBankBalance` (sum across **active** bank accounts only), `totalAvailableCash`, `totalSwipes`, `totalPartyProfit`, `totalStockItems` (count of all `StockItems` rows), `totalPendingPartyPayment`
 - `availableStockCount`, `availableStockValue`, `pendingStockPayable`, `pendingStockReceivable`
-- `totalCapital` (`totalBankBalance + totalAvailableCash`)
+- `totalCapital` (`totalBankBalance + totalAvailableCash`, excluding inactive bank accounts)
 - `totalOwedToYou` (`pendingStockReceivable`)
 - `totalYouOwe` (`pendingStockPayable + totalPendingPartyPayment`)
 - `netPosition` (`totalOwedToYou - totalYouOwe`)
 - `stockAvailablePct` (`round(availableStockCount / totalStockItems * 100, 1)`, or `0` when `totalStockItems` is `0`)
-- `accounts`: list of `{ accountId, bankName, accountName, currentBalance }`
+- `accounts`: list of active bank accounts `{ accountId, bankName, accountName, currentBalance }`
 
 ### GET /api/Dashboard/monthly-flow?months=12
 

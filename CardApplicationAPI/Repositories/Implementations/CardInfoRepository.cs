@@ -1,5 +1,6 @@
 ﻿using CardApplicationAPI.Data.DBContext;
 using CardApplicationAPI.Data.Entities;
+using CardApplicationAPI.Helpers;
 using CardApplicationAPI.Models;
 using CardApplicationAPI.Models.ResponseModel;
 using CardApplicationAPI.Repositories.Interfaces;
@@ -21,7 +22,8 @@ namespace CardApplicationAPI.Repositories.Implementations
             bool? isSettled = null,
             bool? limitUsed = null,
             string? sortBy = null,
-            string? sortDir = null)
+            string? sortDir = null,
+            ResolvedDateFilter? dateFilter = null)
         {
             var query = _context.CardInfo.AsNoTracking().AsQueryable();
 
@@ -41,6 +43,8 @@ namespace CardApplicationAPI.Repositories.Implementations
             if (limitUsed.HasValue)
                 query = query.Where(x => x.limitUsed == limitUsed.Value);
 
+            query = ApplyDateFilter(query, dateFilter);
+
             var asc = string.Equals(sortDir, "asc", StringComparison.OrdinalIgnoreCase);
             query = ApplySort(query, sortBy, asc);
 
@@ -48,7 +52,20 @@ namespace CardApplicationAPI.Repositories.Implementations
             return new PaginatedResult<CardInfo> { Items = result.Items.Select(MapToModel), Pagination = result.Pagination };
         }
 
-        private static IQueryable<CardInfoEntity> ApplySort(IQueryable<CardInfoEntity> query, string? sortBy, bool asc)
+        internal static IQueryable<CardInfoEntity> ApplyDateFilter(IQueryable<CardInfoEntity> query, ResolvedDateFilter? dateFilter)
+        {
+            if (dateFilter == null || !dateFilter.HasRange)
+                return query;
+
+            return dateFilter.DateField switch
+            {
+                "settledat" => query.ApplyNullableDateFilter(dateFilter, x => x.SettledAt),
+                "createdat" => query.ApplyDateFilter(dateFilter, x => x.Createdat),
+                _ => query.ApplyNullableDateFilter(dateFilter, x => x.Date)
+            };
+        }
+
+        internal static IQueryable<CardInfoEntity> ApplySort(IQueryable<CardInfoEntity> query, string? sortBy, bool asc)
         {
             return (sortBy?.ToLowerInvariant()) switch
             {
@@ -160,7 +177,7 @@ namespace CardApplicationAPI.Repositories.Implementations
         }
 
 
-        private static CardInfo MapToModel(CardInfoEntity entity)
+        internal static CardInfo MapToModel(CardInfoEntity entity)
         {
             return new CardInfo
             {
@@ -222,7 +239,7 @@ namespace CardApplicationAPI.Repositories.Implementations
 
             var entries = await _context.CardInfo
                 .AsNoTracking()
-                .Where(x => x.PartyName == partyName)
+                .Where(x => x.PartyName == partyName && x.limitUsed)
                 .OrderByDescending(x => x.Date)
                 .ThenByDescending(x => x.Id)
                 .ToListAsync();

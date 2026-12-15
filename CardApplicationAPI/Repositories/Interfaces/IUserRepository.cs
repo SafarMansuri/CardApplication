@@ -11,7 +11,8 @@ namespace CardApplicationAPI.Repositories.Interfaces
             string? search = null,
             string? role = null,
             string? sortBy = null,
-            string? sortDir = null);
+            string? sortDir = null,
+            ResolvedDateFilter? dateFilter = null);
         Task<UserRoleSummary> GetRoleSummaryAsync();
         Task<Users?> GetByIdAsync(int id);
         Task<Users> CreateAsync(Users model);

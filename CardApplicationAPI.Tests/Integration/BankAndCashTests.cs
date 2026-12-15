@@ -129,4 +129,34 @@ public sealed class BankAndCashTests : ApiTestBase
         account.Id = id;
         await Send(HttpMethod.Put, $"/api/BankAccount/{id}", account, HttpStatusCode.Conflict);
     }
+
+    [Fact]
+    public async Task InactiveBankAccounts_AreExcludedFromTotalBalance_ButKeptInPerAccountSummary()
+    {
+        var active = TestData.Account("Active Bank");
+        active.IsActive = true;
+        active.Id = await Create("/api/BankAccount", active);
+
+        var inactive = TestData.Account("Inactive Bank");
+        inactive.IsActive = false;
+        inactive.Id = await Create("/api/BankAccount", inactive);
+
+        await Create("/api/BankTransaction", TestData.Transaction(active.Id, "OPENING", 1000m));
+        await Create("/api/BankTransaction", TestData.Transaction(inactive.Id, "OPENING", 500m));
+
+        Assert.Equal(1000m, Result(await Send(HttpMethod.Get, "/api/BankAccount/summary/total")).GetValue<decimal>());
+
+        var perAccount = Items(await Send(HttpMethod.Get, "/api/BankAccount/summary/accounts"));
+        Assert.Equal(2, perAccount.Count);
+        Assert.Equal(1000m, Money(perAccount.Single(x => x!["accountId"]!.GetValue<int>() == active.Id)!, "currentBalance"));
+        Assert.Equal(500m, Money(perAccount.Single(x => x!["accountId"]!.GetValue<int>() == inactive.Id)!, "currentBalance"));
+
+        inactive.IsActive = true;
+        await Send(HttpMethod.Put, $"/api/BankAccount/{inactive.Id}", inactive);
+        Assert.Equal(1500m, Result(await Send(HttpMethod.Get, "/api/BankAccount/summary/total")).GetValue<decimal>());
+
+        inactive.IsActive = false;
+        await Send(HttpMethod.Put, $"/api/BankAccount/{inactive.Id}", inactive);
+        Assert.Equal(1000m, Result(await Send(HttpMethod.Get, "/api/BankAccount/summary/total")).GetValue<decimal>());
+    }
 }

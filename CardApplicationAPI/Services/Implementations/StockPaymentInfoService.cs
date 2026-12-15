@@ -1,3 +1,4 @@
+using CardApplicationAPI.Helpers;
 using CardApplicationAPI.Models;
 using CardApplicationAPI.Models.ResponseModel;
 using CardApplicationAPI.Repositories.Interfaces;
@@ -9,16 +10,23 @@ namespace CardApplicationAPI.Services.Implementations
     {
         private readonly IStockPaymentInfoRepository _repository;
 
+        private static readonly HashSet<string> AllowedDateFields = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "date", "completedAt", "createdAt"
+        };
+
         public StockPaymentInfoService(IStockPaymentInfoRepository repository)
         {
             _repository = repository;
         }
 
-        public async Task<InternalActionResult<PaginatedResult<StockPaymentInfo>>> GetAllAsync(PaginationParams pagination, string? partyName, string? inOut, string? paymentType, string? status)
+        public async Task<InternalActionResult<PaginatedResult<StockPaymentInfo>>> GetAllAsync(PaginationParams pagination, string? partyName, string? inOut, string? paymentType, string? status, DateFilterParams? dateFilter = null)
         {
             var validation = NormalizeFilters(ref inOut, ref paymentType, ref status);
             if (validation != null) return FactoryResponse<PaginatedResult<StockPaymentInfo>>.CreateFail(validation, ApplicationActionStatusCodes.ValidationFailed);
-            return FactoryResponse<PaginatedResult<StockPaymentInfo>>.CreateSuccess(await _repository.GetAllAsync(pagination, partyName, inOut, paymentType, status), "Stock payment records retrieved successfully.");
+            var dateValidation = DateFilterHelper.Resolve(dateFilter, "date", AllowedDateFields, out var resolvedDate);
+            if (dateValidation != null) return FactoryResponse<PaginatedResult<StockPaymentInfo>>.CreateFail(dateValidation, ApplicationActionStatusCodes.ValidationFailed);
+            return FactoryResponse<PaginatedResult<StockPaymentInfo>>.CreateSuccess(await _repository.GetAllAsync(pagination, partyName, inOut, paymentType, status, resolvedDate), "Stock payment records retrieved successfully.");
         }
 
         public async Task<InternalActionResult<StockPaymentInfo?>> GetByIdAsync(int id)

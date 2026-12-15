@@ -1,5 +1,6 @@
 using CardApplicationAPI.Data.DBContext;
 using CardApplicationAPI.Data.Entities;
+using CardApplicationAPI.Helpers;
 using CardApplicationAPI.Models;
 using CardApplicationAPI.Models.ResponseModel;
 using CardApplicationAPI.Repositories.Interfaces;
@@ -22,7 +23,8 @@ namespace CardApplicationAPI.Repositories.Implementations
             string? status = null,
             string? inOut = null,
             string? sortBy = null,
-            string? sortDir = null)
+            string? sortDir = null,
+            ResolvedDateFilter? dateFilter = null)
         {
             var query = _context.StockItems
                 .AsNoTracking()
@@ -52,11 +54,30 @@ namespace CardApplicationAPI.Repositories.Implementations
                 query = query.Where(x => x.InOut != null && x.InOut.ToUpper() == normalizedInOut);
             }
 
+            query = ApplyDateFilter(query, dateFilter);
+
             var asc = string.Equals(sortDir, "asc", StringComparison.OrdinalIgnoreCase);
             query = ApplySort(query, sortBy, asc);
 
             var result = await query.ToPaginatedResultAsync(pagination);
             return new PaginatedResult<StockItem> { Items = result.Items.Select(MapToModel), Pagination = result.Pagination };
+        }
+
+        internal static IQueryable<StockItemEntity> ApplyDateFilter(IQueryable<StockItemEntity> query, ResolvedDateFilter? dateFilter)
+        {
+            if (dateFilter == null || !dateFilter.HasRange)
+                return query;
+
+            return dateFilter.DateField switch
+            {
+                "indate" => query.ApplyNullableDateFilter(dateFilter, x => x.InDate),
+                "outdate" => query.ApplyNullableDateFilter(dateFilter, x => x.OutDate),
+                "createdat" => query.ApplyDateFilter(dateFilter, x => x.CreatedAt),
+                _ => query.ApplyDateFilter(dateFilter, x =>
+                    x.InOut == "OUT"
+                        ? (x.OutDate ?? x.InDate ?? x.CreatedAt)
+                        : (x.InDate ?? x.OutDate ?? x.CreatedAt))
+            };
         }
 
         private static IQueryable<StockItemEntity> ApplySort(IQueryable<StockItemEntity> query, string? sortBy, bool asc)

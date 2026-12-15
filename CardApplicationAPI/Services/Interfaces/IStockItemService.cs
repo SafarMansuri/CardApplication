@@ -11,7 +11,8 @@ namespace CardApplicationAPI.Services.Interfaces
             string? status = null,
             string? inOut = null,
             string? sortBy = null,
-            string? sortDir = null);
+            string? sortDir = null,
+            DateFilterParams? dateFilter = null);
         Task<InternalActionResult<StockItem?>> GetByIdAsync(int id);
         Task<InternalActionResult<StockItem>> AddAsync(StockItem model);
         Task<InternalActionResult<bool>> UpdateAsync(StockItem model);

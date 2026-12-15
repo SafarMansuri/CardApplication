@@ -1,3 +1,4 @@
+using CardApplicationAPI.Helpers;
 using CardApplicationAPI.Models;
 using CardApplicationAPI.Models.ResponseModel;
 using CardApplicationAPI.Repositories.Interfaces;
@@ -21,13 +22,19 @@ namespace CardApplicationAPI.Services.Implementations
             "createdAt", "updatedAt"
         };
 
+        internal static readonly HashSet<string> AllowedDateFields = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "effective", "inDate", "outDate", "createdAt"
+        };
+
         public async Task<InternalActionResult<PaginatedResult<StockItem>>> GetAllAsync(
             PaginationParams pagination,
             string? search = null,
             string? status = null,
             string? inOut = null,
             string? sortBy = null,
-            string? sortDir = null)
+            string? sortDir = null,
+            DateFilterParams? dateFilter = null)
         {
             string? normalizedStatus = null;
             if (!string.IsNullOrWhiteSpace(status))
@@ -54,8 +61,12 @@ namespace CardApplicationAPI.Services.Implementations
             if (sortDir != null && sortDir != "asc" && sortDir != "desc")
                 return FactoryResponse<PaginatedResult<StockItem>>.CreateFail("SortDir must be asc or desc.", ApplicationActionStatusCodes.ValidationFailed);
 
+            var dateValidation = DateFilterHelper.Resolve(dateFilter, "effective", AllowedDateFields, out var resolvedDate);
+            if (dateValidation != null)
+                return FactoryResponse<PaginatedResult<StockItem>>.CreateFail(dateValidation, ApplicationActionStatusCodes.ValidationFailed);
+
             return FactoryResponse<PaginatedResult<StockItem>>.CreateSuccess(
-                await _repository.GetAllAsync(pagination, search, normalizedStatus, normalizedInOut, sortBy, sortDir),
+                await _repository.GetAllAsync(pagination, search, normalizedStatus, normalizedInOut, sortBy, sortDir, resolvedDate),
                 "Stock items retrieved successfully.");
         }
 

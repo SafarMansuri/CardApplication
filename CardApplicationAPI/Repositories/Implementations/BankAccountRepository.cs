@@ -1,5 +1,6 @@
 using CardApplicationAPI.Data.DBContext;
 using CardApplicationAPI.Data.Entities;
+using CardApplicationAPI.Helpers;
 using CardApplicationAPI.Models;
 using CardApplicationAPI.Models.ResponseModel;
 using CardApplicationAPI.Repositories.Interfaces;
@@ -21,7 +22,8 @@ namespace CardApplicationAPI.Repositories.Implementations
             string? search = null,
             bool? isActive = null,
             string? sortBy = null,
-            string? sortDir = null)
+            string? sortDir = null,
+            ResolvedDateFilter? dateFilter = null)
         {
             var query = _context.BankAccounts.AsNoTracking().AsQueryable();
 
@@ -36,6 +38,15 @@ namespace CardApplicationAPI.Repositories.Implementations
 
             if (isActive.HasValue)
                 query = query.Where(x => x.IsActive == isActive.Value);
+
+            if (dateFilter != null && dateFilter.HasRange)
+            {
+                query = dateFilter.DateField switch
+                {
+                    "updatedat" => query.ApplyDateFilter(dateFilter, x => x.UpdatedAt),
+                    _ => query.ApplyDateFilter(dateFilter, x => x.CreatedAt)
+                };
+            }
 
             var asc = string.Equals(sortDir, "asc", StringComparison.OrdinalIgnoreCase);
             query = (sortBy?.ToLowerInvariant()) switch
@@ -126,6 +137,7 @@ namespace CardApplicationAPI.Repositories.Implementations
         {
             return await _context.BankTransactions
                 .AsNoTracking()
+                .Where(x => x.Account != null && x.Account.IsActive)
                 .SumAsync(x => (decimal?)(x.TransactionType == "OPENING" || x.TransactionType == "IN" || x.TransactionType == "TRANSFER_IN"
                     ? x.Amount
                     : -x.Amount)) ?? 0m;

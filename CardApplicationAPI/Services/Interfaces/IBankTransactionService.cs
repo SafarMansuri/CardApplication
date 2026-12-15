@@ -10,7 +10,8 @@ namespace CardApplicationAPI.Services.Interfaces
             string? search = null,
             string? transactionType = null,
             string? sortBy = null,
-            string? sortDir = null);
+            string? sortDir = null,
+            DateFilterParams? dateFilter = null);
         Task<InternalActionResult<BankTransaction?>> GetByIdAsync(int id);
         Task<InternalActionResult<PaginatedResult<BankTransaction>>> GetByAccountIdAsync(
             int accountId,
@@ -18,7 +19,8 @@ namespace CardApplicationAPI.Services.Interfaces
             string? search = null,
             string? transactionType = null,
             string? sortBy = null,
-            string? sortDir = null);
+            string? sortDir = null,
+            DateFilterParams? dateFilter = null);
         Task<InternalActionResult<BankTransaction>> AddAsync(BankTransaction model);
         Task<InternalActionResult<BankTransferResult>> TransferAsync(BankTransferRequest request);
         Task<InternalActionResult<bool>> UpdateAsync(BankTransaction model);

@@ -1,5 +1,6 @@
 using CardApplicationAPI.Data.DBContext;
 using CardApplicationAPI.Data.Entities;
+using CardApplicationAPI.Helpers;
 using CardApplicationAPI.Models;
 using CardApplicationAPI.Models.ResponseModel;
 using CardApplicationAPI.Repositories.Interfaces;
@@ -21,7 +22,8 @@ namespace CardApplicationAPI.Repositories.Implementations
             string? search = null,
             string? transactionType = null,
             string? sortBy = null,
-            string? sortDir = null)
+            string? sortDir = null,
+            ResolvedDateFilter? dateFilter = null)
         {
             var query = _context.CashLedger.AsNoTracking().AsQueryable();
 
@@ -35,6 +37,15 @@ namespace CardApplicationAPI.Repositories.Implementations
 
             if (!string.IsNullOrWhiteSpace(transactionType))
                 query = query.Where(x => x.TransactionType == transactionType);
+
+            if (dateFilter != null && dateFilter.HasRange)
+            {
+                query = dateFilter.DateField switch
+                {
+                    "createdon" => query.ApplyDateFilter(dateFilter, x => x.CreatedOn),
+                    _ => query.ApplyDateFilter(dateFilter, x => x.TransactionDate)
+                };
+            }
 
             var asc = string.Equals(sortDir, "asc", StringComparison.OrdinalIgnoreCase);
             query = (sortBy?.ToLowerInvariant()) switch

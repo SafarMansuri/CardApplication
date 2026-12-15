@@ -23,9 +23,58 @@ namespace CardApplicationAPI.Controllers
         public async Task<ActionResult<InternalActionResult<PaginatedResult<PaymentInfo>>>> GetAll(
             [FromQuery] PaginationParams pagination,
             [FromQuery] string? partyName,
-            [FromQuery] string? status)
+            [FromQuery] string? status,
+            [FromQuery] DateFilterParams? dateFilter = null)
         {
-            var result = await _service.GetAllAsync(pagination, partyName, status);
+            var result = await _service.GetAllAsync(pagination, partyName, status, dateFilter);
+            return StatusCode((int)result.StatusCode, result);
+        }
+
+        [HttpGet("analytics")]
+        public async Task<ActionResult<InternalActionResult<PartyAnalyticsResponse>>> GetAnalytics(
+            [FromQuery] PaginationParams pagination,
+            [FromQuery] string? search = null,
+            [FromQuery] string? status = null,
+            [FromQuery] string? sortBy = null,
+            [FromQuery] string? sortDir = null,
+            [FromQuery] int topCount = 5,
+            [FromQuery] DateFilterParams? dateFilter = null)
+        {
+            var result = await _service.GetAnalyticsAsync(pagination, search, status, sortBy, sortDir, topCount, dateFilter);
+            return StatusCode((int)result.StatusCode, result);
+        }
+
+        [HttpGet("{id:int}")]
+        public async Task<ActionResult<InternalActionResult<PartyPaymentDetail>>> GetDetail(
+            int id,
+            [FromQuery] DateFilterParams? dateFilter = null)
+        {
+            var result = await _service.GetDetailAsync(id, dateFilter);
+            return StatusCode((int)result.StatusCode, result);
+        }
+
+        [HttpGet("{id:int}/transactions")]
+        public async Task<ActionResult<InternalActionResult<PaginatedResult<CardInfo>>>> GetTransactions(
+            int id,
+            [FromQuery] PaginationParams pagination,
+            [FromQuery] string? search = null,
+            [FromQuery] bool? isSettled = null,
+            [FromQuery] bool? limitUsed = null,
+            [FromQuery] string? sortBy = null,
+            [FromQuery] string? sortDir = null,
+            [FromQuery] DateFilterParams? dateFilter = null)
+        {
+            var result = await _service.GetTransactionsAsync(id, pagination, search, isSettled, limitUsed, sortBy, sortDir, dateFilter);
+            return StatusCode((int)result.StatusCode, result);
+        }
+
+        [HttpGet("{id:int}/history")]
+        public async Task<ActionResult<InternalActionResult<PaginatedResult<PartyPaymentHistoryItem>>>> GetHistory(
+            int id,
+            [FromQuery] PaginationParams pagination,
+            [FromQuery] DateFilterParams? dateFilter = null)
+        {
+            var result = await _service.GetHistoryAsync(id, pagination, dateFilter);
             return StatusCode((int)result.StatusCode, result);
         }
 

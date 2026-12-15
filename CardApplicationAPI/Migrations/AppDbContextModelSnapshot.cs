@@ -240,6 +240,72 @@ namespace CardApplicationAPI.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CardApplicationAPI.Data.Entities.ExcelImportFileEntity", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<byte[]>("FileContent")
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<long>("FileSizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Module")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("OriginalFileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<int>("RowsImported")
+                        .HasColumnType("int");
+
+                    b.Property<string>("StorageKey")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("StorageProvider")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<DateTime>("UploadedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("UploadedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("UploadedByUsername")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Module", "UploadedAt");
+
+                    b.ToTable("ExcelImportFiles", t =>
+                        {
+                            t.HasCheckConstraint("CK_ExcelImportFiles_FileSizeBytes", "[FileSizeBytes] > 0");
+
+                            t.HasCheckConstraint("CK_ExcelImportFiles_Module", "[Module] IN ('CardInfo', 'StockItem')");
+
+                            t.HasCheckConstraint("CK_ExcelImportFiles_RowsImported", "[RowsImported] > 0");
+                        });
+                });
+
             modelBuilder.Entity("CardApplicationAPI.Data.Entities.PaymentInfoEntity", b =>
                 {
                     b.Property<int>("Id")

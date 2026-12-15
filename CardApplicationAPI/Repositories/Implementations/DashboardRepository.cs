@@ -18,6 +18,7 @@ namespace CardApplicationAPI.Repositories.Implementations
         {
             var bankTransactions = await _context.BankTransactions
                 .AsNoTracking()
+                .Where(x => x.Account != null && x.Account.IsActive)
                 .GroupBy(_ => 1)
                 .Select(group => new
                 {
@@ -60,12 +61,14 @@ namespace CardApplicationAPI.Repositories.Implementations
 
             var bankAccounts = await _context.BankAccounts
                 .AsNoTracking()
+                .Where(x => x.IsActive)
                 .OrderBy(x => x.AccountName)
                 .ThenBy(x => x.Id)
                 .ToListAsync(cancellationToken);
 
             var perAccountBalances = await _context.BankTransactions
                 .AsNoTracking()
+                .Where(x => x.Account != null && x.Account.IsActive)
                 .GroupBy(x => x.AccountId)
                 .Select(group => new
                 {

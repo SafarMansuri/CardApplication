@@ -4,11 +4,11 @@ namespace CardApplicationAPI.Tests.Infrastructure;
 
 public static class TestData
 {
-    public static CardInfo Card(string party = "Test Party", decimal amount = 100m, decimal profit = 10m) => new()
+    public static CardInfo Card(string party = "Test Party", decimal amount = 100m, decimal profit = 10m, bool limitUsed = true) => new()
     {
         CardName = "Synthetic card", CardNumber = $"TEST-{Guid.NewGuid():N}", PartyName = party,
         Deduction = amount, Profit = profit, BankName = "Test Bank", Date = DateTime.UtcNow,
-        Merchant = "Test Merchant", SwipePerson = "Test Staff"
+        Merchant = "Test Merchant", SwipePerson = "Test Staff", limitUsed = limitUsed
     };
 
     public static StockItem Stock(string direction = "IN", decimal amount = 700m) => new()

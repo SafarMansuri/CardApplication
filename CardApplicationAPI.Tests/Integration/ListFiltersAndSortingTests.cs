@@ -202,4 +202,134 @@ public sealed class ListFiltersAndSortingTests : ApiTestBase
         await Send(HttpMethod.Get, "/api/BankTransaction?transactionType=IN,INVALID", status: HttpStatusCode.BadRequest);
         await Send(HttpMethod.Get, $"/api/BankTransaction/account/{accActive.Id}?sortBy=invalidField", status: HttpStatusCode.BadRequest);
     }
+
+    [Fact]
+    public async Task DateFilters_WorkAcrossAllCoreAndMasterGrids_WithInclusiveEndOfDayPresetsAndDateFields()
+    {
+        // 1. CardInfo + PaymentInfo (including end-of-day 23:45:00 inclusion, next-day exclusion, null Date exclusion, settledAt/lastPaidAt)
+        var cardJan = TestData.Card(party: "Jan Party", amount: 100m, profit: 10m);
+        cardJan.Date = new DateTime(2026, 1, 15, 23, 45, 0);
+        cardJan.Id = await Create("/api/CardInfo", cardJan);
+
+        var cardFeb = TestData.Card(party: "Feb Party", amount: 200m, profit: 20m);
+        cardFeb.Date = new DateTime(2026, 2, 10, 12, 0, 0);
+        cardFeb.Id = await Create("/api/CardInfo", cardFeb);
+
+        var cardNullDate = TestData.Card(party: "NoDate Party", amount: 300m, profit: 30m);
+        cardNullDate.Date = null;
+        cardNullDate.Id = await Create("/api/CardInfo", cardNullDate);
+
+        var janPayId = Items(await Send(HttpMethod.Get, "/api/PaymentInfo?partyName=Jan%20Party"))[0]!["id"]!.GetValue<int>();
+        await Send(HttpMethod.Patch, $"/api/PaymentInfo/{janPayId}/mark-paid");
+
+        // Single-day date-only filter includes 23:45:00 and excludes Feb & null
+        var cardsJanOnly = Items(await Send(HttpMethod.Get, "/api/CardInfo?fromDate=2026-01-15&toDate=2026-01-15"));
+        Assert.Equal(new[] { cardJan.Id }, cardsJanOnly.Select(x => x!["id"]!.GetValue<int>()));
+
+        // Open-ended fromDate includes Feb only
+        var cardsFromFeb = Items(await Send(HttpMethod.Get, "/api/CardInfo?fromDate=2026-02-01"));
+        Assert.Equal(new[] { cardFeb.Id }, cardsFromFeb.Select(x => x!["id"]!.GetValue<int>()));
+
+        // dateField=settledAt with datePreset=today matches only settled Jan card
+        var settledToday = Items(await Send(HttpMethod.Get, "/api/CardInfo?datePreset=today&dateField=settledAt"));
+        Assert.Equal(new[] { cardJan.Id }, settledToday.Select(x => x!["id"]!.GetValue<int>()));
+
+        // PaymentInfo filtered by business date & by lastPaidAt
+        var payJan = Items(await Send(HttpMethod.Get, "/api/PaymentInfo?fromDate=2026-01-01&toDate=2026-01-31"));
+        Assert.Equal(new[] { "Jan Party" }, payJan.Select(x => x!["partyName"]!.GetValue<string>()));
+
+        var payPaidToday = Items(await Send(HttpMethod.Get, "/api/PaymentInfo?datePreset=today&dateField=lastPaidAt"));
+        Assert.Equal(new[] { "Jan Party" }, payPaidToday.Select(x => x!["partyName"]!.GetValue<string>()));
+
+        // 2. StockItem + StockPaymentInfo (smart effective default: InDate for IN, OutDate for OUT; explicit inDate/outDate)
+        var stockIn = TestData.Stock("IN", 500m);
+        stockIn.No = "STK-JAN-IN";
+        stockIn.InDate = new DateTime(2026, 1, 20, 18, 30, 0);
+        stockIn.OutDate = null;
+        stockIn.Id = await Create("/api/StockItem", stockIn);
+
+        var stockOut = TestData.Stock("OUT", 800m);
+        stockOut.No = "STK-MAR-OUT";
+        stockOut.InDate = new DateTime(2026, 1, 5, 9, 0, 0);
+        stockOut.OutDate = new DateTime(2026, 3, 12, 22, 15, 0);
+        stockOut.SoldTo = "March Buyer";
+        stockOut.Id = await Create("/api/StockItem", stockOut);
+
+        var stockPayInId = Items(await Send(HttpMethod.Get, $"/api/StockPaymentInfo/stock/{stockIn.Id}"))[0]!["id"]!.GetValue<int>();
+        await Send(HttpMethod.Patch, $"/api/StockPaymentInfo/{stockPayInId}/settle", TestData.Settlement(500m));
+
+        // Default effective date: stockOut uses OutDate (Mar 12), stockIn uses InDate (Jan 20)
+        var stockMarchEffective = Items(await Send(HttpMethod.Get, "/api/StockItem?fromDate=2026-03-01&toDate=2026-03-31"));
+        Assert.Equal(new[] { stockOut.Id }, stockMarchEffective.Select(x => x!["id"]!.GetValue<int>()));
+
+        // Explicit dateField=inDate finds BOTH (Jan 5 and Jan 20)
+        var stockJanInDate = Items(await Send(HttpMethod.Get, "/api/StockItem?fromDate=2026-01-01&toDate=2026-01-31&dateField=inDate"));
+        Assert.Equal(2, stockJanInDate.Count);
+
+        // Explicit dateField=outDate for March 12 single day finds stockOut (at 22:15:00)
+        var stockOutDate = Items(await Send(HttpMethod.Get, "/api/StockItem?fromDate=2026-03-12&toDate=2026-03-12&dateField=outDate"));
+        Assert.Equal(new[] { stockOut.Id }, stockOutDate.Select(x => x!["id"]!.GetValue<int>()));
+
+        // StockPaymentInfo dateField=completedAt with preset=today finds settled stockIn obligation
+        var stockPayCompleted = Items(await Send(HttpMethod.Get, "/api/StockPaymentInfo?datePreset=today&dateField=completedAt"));
+        Assert.Equal(new[] { stockPayInId }, stockPayCompleted.Select(x => x!["id"]!.GetValue<int>()));
+
+        var stockPayJan = Items(await Send(HttpMethod.Get, "/api/StockPaymentInfo?fromDate=2026-01-15&toDate=2026-01-25"));
+        Assert.Equal(new[] { stockPayInId }, stockPayJan.Select(x => x!["id"]!.GetValue<int>()));
+
+        // 3. CashLedger
+        var cashJan = TestData.Cash("IN", 1000m);
+        cashJan.Name = "Jan Cash";
+        cashJan.TransactionDate = new DateTime(2026, 1, 10, 23, 59, 0);
+        await Create("/api/CashLedger", cashJan);
+
+        var cashApr = TestData.Cash("OUT", 250m);
+        cashApr.Name = "Apr Cash";
+        cashApr.TransactionDate = new DateTime(2026, 4, 5, 8, 0, 0);
+        await Create("/api/CashLedger", cashApr);
+
+        var cashJanOnly = Items(await Send(HttpMethod.Get, "/api/CashLedger?fromDate=2026-01-10&toDate=2026-01-10"));
+        Assert.Equal(new[] { "Jan Cash" }, cashJanOnly.Select(x => x!["name"]!.GetValue<string>()));
+
+        var cashCreatedToday = Items(await Send(HttpMethod.Get, "/api/CashLedger?datePreset=today&dateField=createdOn"));
+        Assert.Equal(2, cashCreatedToday.Count);
+
+        // 4. BankAccount + BankTransaction (all & by-account)
+        var bankAcc = TestData.Account("DateFilter Bank");
+        bankAcc.Id = await Create("/api/BankAccount", bankAcc);
+
+        var bankAccountsToday = Items(await Send(HttpMethod.Get, "/api/BankAccount?datePreset=today"));
+        Assert.Single(bankAccountsToday);
+        var bankAccountsPast = Items(await Send(HttpMethod.Get, "/api/BankAccount?toDate=2020-01-01"));
+        Assert.Empty(bankAccountsPast);
+
+        var txnJan = TestData.Transaction(bankAcc.Id, "IN", 4000m);
+        txnJan.ReferenceNo = "TXN-JAN";
+        txnJan.TransactionDate = new DateTime(2026, 1, 18, 21, 0, 0);
+        await Create("/api/BankTransaction", txnJan);
+
+        var txnMay = TestData.Transaction(bankAcc.Id, "OUT", 500m);
+        txnMay.ReferenceNo = "TXN-MAY";
+        txnMay.TransactionDate = new DateTime(2026, 5, 2, 10, 0, 0);
+        await Create("/api/BankTransaction", txnMay);
+
+        var allTxnsJan = Items(await Send(HttpMethod.Get, "/api/BankTransaction?fromDate=2026-01-01&toDate=2026-01-31"));
+        Assert.Equal(new[] { "TXN-JAN" }, allTxnsJan.Select(x => x!["referenceNo"]!.GetValue<string>()));
+
+        var accTxnsMay = Items(await Send(HttpMethod.Get, $"/api/BankTransaction/account/{bankAcc.Id}?fromDate=2026-05-01&toDate=2026-05-31"));
+        Assert.Equal(new[] { "TXN-MAY" }, accTxnsMay.Select(x => x!["referenceNo"]!.GetValue<string>()));
+
+        // 5. Users (createdAt)
+        var usersToday = Items(await Send(HttpMethod.Get, "/api/Users?datePreset=today"));
+        Assert.NotEmpty(usersToday);
+        var usersPast = Items(await Send(HttpMethod.Get, "/api/Users?toDate=2020-01-01"));
+        Assert.Empty(usersPast);
+
+        // 6. Invalid date filters return 400 across endpoints
+        await Send(HttpMethod.Get, "/api/CardInfo?fromDate=2026-05-10&toDate=2026-05-01", status: HttpStatusCode.BadRequest);
+        await Send(HttpMethod.Get, "/api/CardInfo?datePreset=today&fromDate=2026-05-01", status: HttpStatusCode.BadRequest);
+        await Send(HttpMethod.Get, "/api/StockItem?dateField=badField&fromDate=2026-01-01", status: HttpStatusCode.BadRequest);
+        await Send(HttpMethod.Get, "/api/BankTransaction?datePreset=badPreset", status: HttpStatusCode.BadRequest);
+        await Send(HttpMethod.Get, "/api/CashLedger?fromDate=not-a-date", status: HttpStatusCode.BadRequest);
+    }
 }

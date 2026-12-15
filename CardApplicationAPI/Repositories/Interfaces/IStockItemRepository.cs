@@ -11,7 +11,8 @@ namespace CardApplicationAPI.Repositories.Interfaces
             string? status = null,
             string? inOut = null,
             string? sortBy = null,
-            string? sortDir = null);
+            string? sortDir = null,
+            ResolvedDateFilter? dateFilter = null);
         Task<StockItem?> GetByIdAsync(int id);
         Task<StockItem> CreateAsync(StockItem model);
         Task<StockItem> UpdateAsync(StockItem model);

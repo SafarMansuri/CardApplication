@@ -35,7 +35,7 @@ Content-Type: application/json
   "merchant": "Settlement Merchant Alpha",
   "swipePerson": "Amit",
   "remarks": "Party A first pending swipe",
-  "limitUsed": false,
+  "limitUsed": true,
   "additionalInfo": "Dedicated CardInfo settlement test",
   "bankName": "Axis Bank"
 }
@@ -83,7 +83,7 @@ Content-Type: application/json
   "merchant": "Settlement Merchant Gamma",
   "swipePerson": "Rohan",
   "remarks": "Party B remains pending",
-  "limitUsed": false,
+  "limitUsed": true,
   "additionalInfo": "Independent party summary test",
   "bankName": "HDFC Bank"
 }
@@ -193,7 +193,7 @@ Content-Type: application/json
   "merchant": "Settlement Merchant Delta",
   "swipePerson": "Sneha",
   "remarks": "New pending swipe after first settlement",
-  "limitUsed": false,
+  "limitUsed": true,
   "additionalInfo": "Second settlement cycle",
   "bankName": "SBI"
 }

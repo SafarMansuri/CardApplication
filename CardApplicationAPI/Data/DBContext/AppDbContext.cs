@@ -23,6 +23,7 @@ namespace CardApplicationAPI.Data.DBContext
         public DbSet<CashLedgerEntity> CashLedger { get; set; }
         public DbSet<BankAccountEntity> BankAccounts { get; set; }
         public DbSet<BankTransactionEntity> BankTransactions { get; set; }
+        public DbSet<ExcelImportFileEntity> ExcelImportFiles { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -100,6 +101,18 @@ namespace CardApplicationAPI.Data.DBContext
 
             modelBuilder.Entity<BankTransactionEntity>()
                 .HasCheckConstraint("CK_BankTransaction_Amount", "[Amount] > 0");
+
+            modelBuilder.Entity<ExcelImportFileEntity>()
+                .HasIndex(x => new { x.Module, x.UploadedAt });
+
+            modelBuilder.Entity<ExcelImportFileEntity>()
+                .HasCheckConstraint("CK_ExcelImportFiles_Module", "[Module] IN ('CardInfo', 'StockItem')");
+
+            modelBuilder.Entity<ExcelImportFileEntity>()
+                .HasCheckConstraint("CK_ExcelImportFiles_FileSizeBytes", "[FileSizeBytes] > 0");
+
+            modelBuilder.Entity<ExcelImportFileEntity>()
+                .HasCheckConstraint("CK_ExcelImportFiles_RowsImported", "[RowsImported] > 0");
         }
     }
 }

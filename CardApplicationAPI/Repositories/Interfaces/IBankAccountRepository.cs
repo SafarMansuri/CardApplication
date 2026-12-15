@@ -10,7 +10,8 @@ namespace CardApplicationAPI.Repositories.Interfaces
             string? search = null,
             bool? isActive = null,
             string? sortBy = null,
-            string? sortDir = null);
+            string? sortDir = null,
+            ResolvedDateFilter? dateFilter = null);
         Task<BankAccount?> GetByIdAsync(int id);
         Task<BankAccount> CreateAsync(BankAccount model);
         Task<BankAccount> UpdateAsync(BankAccount model);

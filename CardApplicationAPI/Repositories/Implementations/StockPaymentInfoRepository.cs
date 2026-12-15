@@ -1,5 +1,6 @@
 using CardApplicationAPI.Data.DBContext;
 using CardApplicationAPI.Data.Entities;
+using CardApplicationAPI.Helpers;
 using CardApplicationAPI.Models;
 using CardApplicationAPI.Models.ResponseModel;
 using CardApplicationAPI.Repositories.Interfaces;
@@ -17,7 +18,7 @@ namespace CardApplicationAPI.Repositories.Implementations
             _context = context;
         }
 
-        public async Task<PaginatedResult<StockPaymentInfo>> GetAllAsync(PaginationParams pagination, string? partyName, string? inOut, string? paymentType, string? status)
+        public async Task<PaginatedResult<StockPaymentInfo>> GetAllAsync(PaginationParams pagination, string? partyName, string? inOut, string? paymentType, string? status, ResolvedDateFilter? dateFilter = null)
         {
             var query = _context.StockPaymentInfo.AsNoTracking().AsQueryable();
             if (!string.IsNullOrWhiteSpace(partyName))
@@ -28,6 +29,17 @@ namespace CardApplicationAPI.Repositories.Implementations
                 query = query.Where(x => x.PaymentType == paymentType);
             if (!string.IsNullOrWhiteSpace(status))
                 query = query.Where(x => x.PaymentStatus == status);
+
+            if (dateFilter != null && dateFilter.HasRange)
+            {
+                query = dateFilter.DateField switch
+                {
+                    "completedat" => query.ApplyNullableDateFilter(dateFilter, x => x.CompletedAt),
+                    "createdat" => query.ApplyDateFilter(dateFilter, x => x.CreatedAt),
+                    _ => query.ApplyNullableDateFilter(dateFilter, x => x.Date)
+                };
+            }
+
             var result = await query.OrderByDescending(x => x.Id).ToPaginatedResultAsync(pagination);
             return new PaginatedResult<StockPaymentInfo> { Items = result.Items.Select(MapToModel), Pagination = result.Pagination };
         }

@@ -1,3 +1,4 @@
+using CardApplicationAPI.Helpers;
 using CardApplicationAPI.Models;
 using CardApplicationAPI.Models.ResponseModel;
 using CardApplicationAPI.Repositories.Interfaces;
@@ -25,18 +26,28 @@ namespace CardApplicationAPI.Services.Implementations
             "amount", "referenceNo", "remarks", "createdAt", "updatedAt", "accountName", "bankName"
         };
 
+        private static readonly HashSet<string> AllowedDateFields = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "transactionDate", "createdAt"
+        };
+
         public async Task<InternalActionResult<PaginatedResult<BankTransaction>>> GetAllAsync(
             PaginationParams pagination,
             string? search = null,
             string? transactionType = null,
             string? sortBy = null,
-            string? sortDir = null)
+            string? sortDir = null,
+            DateFilterParams? dateFilter = null)
         {
             var validation = ValidateFiltersAndSort(transactionType, ref sortBy, ref sortDir, out var types);
             if (validation != null)
                 return FactoryResponse<PaginatedResult<BankTransaction>>.CreateFail(validation, ApplicationActionStatusCodes.ValidationFailed);
 
-            var result = await _repository.GetAllAsync(pagination, search, types, sortBy, sortDir);
+            var dateValidation = DateFilterHelper.Resolve(dateFilter, "transactionDate", AllowedDateFields, out var resolvedDate);
+            if (dateValidation != null)
+                return FactoryResponse<PaginatedResult<BankTransaction>>.CreateFail(dateValidation, ApplicationActionStatusCodes.ValidationFailed);
+
+            var result = await _repository.GetAllAsync(pagination, search, types, sortBy, sortDir, resolvedDate);
             return FactoryResponse<PaginatedResult<BankTransaction>>.CreateSuccess(result, "Bank transactions retrieved successfully.");
         }
 
@@ -55,7 +66,8 @@ namespace CardApplicationAPI.Services.Implementations
             string? search = null,
             string? transactionType = null,
             string? sortBy = null,
-            string? sortDir = null)
+            string? sortDir = null,
+            DateFilterParams? dateFilter = null)
         {
             if (accountId <= 0)
                 return FactoryResponse<PaginatedResult<BankTransaction>>.CreateFail("Account id is invalid.", ApplicationActionStatusCodes.ValidationFailed);
@@ -64,7 +76,11 @@ namespace CardApplicationAPI.Services.Implementations
             if (validation != null)
                 return FactoryResponse<PaginatedResult<BankTransaction>>.CreateFail(validation, ApplicationActionStatusCodes.ValidationFailed);
 
-            var result = await _repository.GetByAccountIdAsync(accountId, pagination, search, types, sortBy, sortDir);
+            var dateValidation = DateFilterHelper.Resolve(dateFilter, "transactionDate", AllowedDateFields, out var resolvedDate);
+            if (dateValidation != null)
+                return FactoryResponse<PaginatedResult<BankTransaction>>.CreateFail(dateValidation, ApplicationActionStatusCodes.ValidationFailed);
+
+            var result = await _repository.GetByAccountIdAsync(accountId, pagination, search, types, sortBy, sortDir, resolvedDate);
             return FactoryResponse<PaginatedResult<BankTransaction>>.CreateSuccess(result, "Bank transactions retrieved by account id.");
         }
 

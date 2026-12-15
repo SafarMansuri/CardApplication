@@ -35,7 +35,8 @@ namespace CardApplicationAPI.Repositories.Implementations
             string? search = null,
             string? role = null,
             string? sortBy = null,
-            string? sortDir = null)
+            string? sortDir = null,
+            ResolvedDateFilter? dateFilter = null)
         {
             var query = _context.Users.AsNoTracking().AsQueryable();
 
@@ -50,6 +51,15 @@ namespace CardApplicationAPI.Repositories.Implementations
 
             if (!string.IsNullOrWhiteSpace(role))
                 query = query.Where(x => x.Role == role);
+
+            if (dateFilter != null && dateFilter.HasRange)
+            {
+                query = dateFilter.DateField switch
+                {
+                    "updatedat" => query.ApplyDateFilter(dateFilter, x => x.Updatedat),
+                    _ => query.ApplyDateFilter(dateFilter, x => x.Createdat)
+                };
+            }
 
             var asc = string.Equals(sortDir, "asc", StringComparison.OrdinalIgnoreCase);
             query = (sortBy?.ToLowerInvariant()) switch

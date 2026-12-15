@@ -77,6 +77,9 @@ namespace CardApplicationAPI
             builder.Services.AddScoped<IBankTransactionService, BankTransactionService>();
             builder.Services.AddScoped<IDashboardRepository, DashboardRepository>();
             builder.Services.AddScoped<IDashboardService, DashboardService>();
+            builder.Services.AddScoped<IExcelImportRepository, ExcelImportRepository>();
+            builder.Services.AddScoped<IExcelFileStorage, SqlExcelFileStorage>();
+            builder.Services.AddScoped<IExcelImportExportService, ExcelImportExportService>();
             builder.Services.AddSingleton<PasswordHasherHelper>();
 
             builder.Services.AddDbContext<AppDbContext>(options =>

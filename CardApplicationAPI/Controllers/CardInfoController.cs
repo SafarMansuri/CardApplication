@@ -3,6 +3,7 @@ using CardApplicationAPI.Models.ResponseModel;
 using CardApplicationAPI.Services.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using System.Security.Claims;
 
 namespace CardApplicationAPI.Controllers
 {
@@ -12,10 +13,12 @@ namespace CardApplicationAPI.Controllers
     public class CardInfoController : ControllerBase
     {
         private readonly ICardInfoService _service;
+        private readonly IExcelImportExportService _excelService;
 
-        public CardInfoController(ICardInfoService service)
+        public CardInfoController(ICardInfoService service, IExcelImportExportService excelService)
         {
             _service = service;
+            _excelService = excelService;
         }
 
         // ✅ GET: api/CardInfo
@@ -26,14 +29,58 @@ namespace CardApplicationAPI.Controllers
             [FromQuery] bool? isSettled = null,
             [FromQuery] bool? limitUsed = null,
             [FromQuery] string? sortBy = null,
-            [FromQuery] string? sortDir = null)
+            [FromQuery] string? sortDir = null,
+            [FromQuery] DateFilterParams? dateFilter = null)
         {
-            var result = await _service.GetAllAsync(pagination, search, isSettled, limitUsed, sortBy, sortDir);
+            var result = await _service.GetAllAsync(pagination, search, isSettled, limitUsed, sortBy, sortDir, dateFilter);
             return StatusCode((int)result.StatusCode, result);
         }
 
+        [HttpGet("import-template")]
+        public IActionResult DownloadImportTemplate()
+        {
+            var file = _excelService.GenerateCardInfoTemplate();
+            return File(file.Content, file.ContentType, file.FileName);
+        }
+
+        [HttpPost("import")]
+        [Consumes("multipart/form-data")]
+        public async Task<ActionResult<InternalActionResult<ExcelImportResult>>> ImportExcel(IFormFile? file, CancellationToken cancellationToken)
+        {
+            if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+                return Unauthorized(FactoryResponse<ExcelImportResult>.CreateFail("Authenticated user is invalid.", ApplicationActionStatusCodes.Unauthorized));
+
+            if (file == null || file.Length == 0)
+                return BadRequest(FactoryResponse<ExcelImportResult>.CreateFail("An Excel (.xlsx) file is required.", ApplicationActionStatusCodes.ValidationFailed));
+
+            await using var ms = new MemoryStream();
+            await file.CopyToAsync(ms, cancellationToken);
+            var result = await _excelService.ImportCardInfoAsync(
+                file.FileName,
+                ms.ToArray(),
+                userId,
+                User.Identity?.Name ?? string.Empty,
+                cancellationToken);
+            return StatusCode((int)result.StatusCode, result);
+        }
+
+        [HttpGet("export")]
+        public async Task<IActionResult> ExportExcel(
+            [FromQuery] string? search = null,
+            [FromQuery] bool? isSettled = null,
+            [FromQuery] bool? limitUsed = null,
+            [FromQuery] string? sortBy = null,
+            [FromQuery] string? sortDir = null,
+            [FromQuery] DateFilterParams? dateFilter = null)
+        {
+            var result = await _excelService.ExportCardInfoAsync(search, isSettled, limitUsed, sortBy, sortDir, dateFilter);
+            if (result.StatusCode != ApplicationActionStatusCodes.Success || result.ResultObject == null)
+                return StatusCode((int)result.StatusCode, result);
+            return File(result.ResultObject.Content, result.ResultObject.ContentType, result.ResultObject.FileName);
+        }
+
         // ✅ GET: api/CardInfo/{id}
-        [HttpGet("{id}")]
+        [HttpGet("{id:int}")]
         public async Task<ActionResult<InternalActionResult<CardInfo?>>> GetById(int id)
         {
             var result = await _service.GetByIdAsync(id);

@@ -11,7 +11,8 @@ namespace CardApplicationAPI.Services.Interfaces
             bool? isSettled = null,
             bool? limitUsed = null,
             string? sortBy = null,
-            string? sortDir = null);
+            string? sortDir = null,
+            DateFilterParams? dateFilter = null);
         Task<InternalActionResult<CardInfo?>> GetByIdAsync(int id);
         Task<InternalActionResult<CardInfo>> AddAsync(CardInfo user);
         Task<InternalActionResult<bool>> UpdateAsync(CardInfo user);

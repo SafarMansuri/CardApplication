@@ -26,9 +26,10 @@ namespace CardApplicationAPI.Controllers
             [FromQuery] string? search = null,
             [FromQuery] string? role = null,
             [FromQuery] string? sortBy = null,
-            [FromQuery] string? sortDir = null)
+            [FromQuery] string? sortDir = null,
+            [FromQuery] DateFilterParams? dateFilter = null)
         {
-            var result = await _service.GetAllAsync(pagination, search, role, sortBy, sortDir);
+            var result = await _service.GetAllAsync(pagination, search, role, sortBy, sortDir, dateFilter);
             return StatusCode((int)result.StatusCode, result);
         }
 

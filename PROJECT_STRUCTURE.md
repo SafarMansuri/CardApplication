@@ -1,6 +1,6 @@
 # CardApplication Project Structure
 
-Last reviewed against source: 2026-10-29
+Last reviewed against source: 2026-12-15
 
 This is the primary project reference for future development and assistant sessions. Read it first to locate the relevant module, then verify behavior in the current source before changing code. It describes implemented behavior, not proposed features or the migration state of any deployed database. Generated files and machine-specific settings are intentionally excluded.
 
@@ -164,9 +164,10 @@ All controller routes use the `api/[controller]` convention unless noted otherwi
 |---|---|---|---|
 | `AuthController` | `api/Auth` | Anonymous | Login, refresh token rotation, logout, and initial master-user seed |
 | `UsersController` | `api/Users` | `Admin` or `Master` | User CRUD, search/role/sort filters, and `GET summary` role counts |
-| `CardInfoController` | `api/CardInfo` | Authenticated users | Card information CRUD and search/settled/limitUsed/sort filters |
-| `PaymentInfoController` | `api/PaymentInfo` | Authenticated reads; Admin/Master mark-paid | Party summaries and full pending settlement |
-| `StockItemController` | `api/StockItem` | Authenticated users | Stock CRUD (including `paymentStatus`); search/status/inOut/sort filters and legacy filter routes |
+| `CardInfoController` | `api/CardInfo` | Authenticated users | Card CRUD, search/filters/sort, Excel template/import/export |
+| `PaymentInfoController` | `api/PaymentInfo` | Authenticated reads; Admin/Master mark-paid | Party summaries, click-through detail/transactions/history, party analytics, and full pending settlement |
+| `StockItemController` | `api/StockItem` | Authenticated users | Stock CRUD (including `paymentStatus`), filters/sort, legacy filter routes, Excel template/import/export |
+| `ExcelImportsController` | `api/ExcelImports` | Authenticated users | Archived uploaded Excel file history and download |
 | `StockPaymentInfoController` | `api/StockPaymentInfo` | Authenticated reads; Admin/Master settle/reset | Obligations, history, party and overall summaries |
 | `CashLedgerController` | `api/CashLedger` | Authenticated users | Cash CRUD, search/type/sort filters, opening/in/out/current summaries |
 | `BankAccountController` | `api/BankAccount` | Authenticated users | Account CRUD, search/isActive/sort filters, status counts, total and per-account balances |
@@ -185,7 +186,7 @@ The complete frontend request and response reference is maintained separately in
 - `AuthController.cs`: login, access-token refresh, logout, and initial-user seeding.
 - `UsersController.cs`: role-restricted user CRUD operations.
 - `CardInfoController.cs`: authenticated card-information CRUD operations.
-- `PaymentInfoController.cs`: filtered lifetime summaries and `PATCH {id}/mark-paid` (no request body).
+- `PaymentInfoController.cs`: filtered lifetime summaries, `GET analytics` (ranked top customers across all swipes), `GET {id}` (party detail + per-card breakdown), `GET {id}/transactions` (exact-party swipes), `GET {id}/history` (derived settlement batches grouped by `CardInfo.SettledAt`), and `PATCH {id}/mark-paid` (no request body).
 - `StockItemController.cs`: CRUD and `by-party/{partyName}`, `by-status/{status}`, `by-inout/{inOut}` reads.
 - `StockPaymentInfoController.cs`: list/get, `stock/{stockItemId}`, `{id}/history`, `summary/parties`, `summary/totals`, and `PATCH {id}/settle` / `{id}/reset`.
 - `CashLedgerController.cs`: CRUD, `type/{transactionType}`, and `summary/opening|in|out|current`.
@@ -198,6 +199,7 @@ The complete frontend request and response reference is maintained separately in
 
 - `Authentication/BasicAuthenticationHandler.cs`: custom Basic authentication handler that looks up users and verifies passwords.
 - `Helpers/PasswordHasherHelper.cs`: hashes and verifies passwords using ASP.NET Identity's `PasswordHasher<Users>`.
+- `Helpers/DateFilterHelper.cs`: shared date filter validation, preset resolution (`today`, `yesterday`, `last7days`, `last30days`, `thisMonth`, `lastMonth`, `thisQuarter`, `thisYear`, `custom`, `tzOffsetMinutes`), and EF Core-translatable `IQueryable<T>` range extensions.
 - `Models/Settings/JwtSettings.cs`: strongly typed JWT configuration.
 
 ### Middleware
@@ -209,12 +211,13 @@ The complete frontend request and response reference is maintained separately in
 
 - `Models/Users.cs`: user API/domain model.
 - `Models/CardInfo.cs`: card-information API/domain model.
-- `Models/PaymentInfo.cs`: lifetime party summary and latest settlement audit.
+- `Models/PaymentInfo.cs` and `Models/PaymentInfoAnalyticsModels.cs`: lifetime party summary, click-through detail/card breakdown, derived settlement history, and party performance analytics responses.
 - `Models/StockItem.cs` and `Models/StockPaymentInfo.cs`: stock source and synchronized obligation.
 - `Models/StockPaymentSettlementModels.cs`: settlement/reset inputs, history response, party summary, and overall totals.
 - `Models/CashLedger.cs`, `Models/BankAccount.cs`, `Models/BankTransaction.cs`: cash/bank API models.
 - `Models/BankTransferRequest.cs` and `Models/BankTransferResult.cs`: paired-transfer contract.
 - `Models/DashboardSummary.cs`: aggregate dashboard response.
+- `Models/DateFilterParams.cs`: shared `DateFilterParams` query DTO and `ResolvedDateFilter` record used across all grid list and Excel export endpoints.
 - `Models/ResponseModel/ApplicationActionResult.cs`: response wrapper, response status enum, pagination types, and response factories.
 - `Models/Settings/JwtSettings.cs`: JWT issuer, audience, key, and token lifetime settings.
 
@@ -234,6 +237,7 @@ The API models and database entities are separate types. Repositories perform th
 - `CashLedger` mapped from `CashLedgerEntity`
 - `BankAccounts` mapped from `BankAccountEntity`
 - `BankTransactions` mapped from `BankTransactionEntity`
+- `ExcelImportFiles` mapped from `ExcelImportFileEntity`
 
 Database entities live in `Data/Entities/`. API/domain models live in `Models/`. Repositories explicitly map between these representations.
 
@@ -260,6 +264,7 @@ The `Migrations/` folder contains the database history, including the initial sc
 | `20260928120000_AddPartyPaymentSummaries` | Adds swipe metadata; drops/recreates PaymentInfo as party summaries; adds unique indexes |
 | `20261010141315_AddPartyPaymentSettlement` | Adds card settlement flags, paid/pending summary fields and audit, corrected sum backfill, and constraints |
 | `20261010160000_AddStockPaymentClassificationAndHistory` | Adds stock classification/outstanding/completion fields, legacy backfill, history table, constraints, and index |
+| `20261122120000_AddExcelImportFiles` | Creates `ExcelImportFiles` table for archived Excel uploads with storage abstraction columns (`StorageProvider`, `StorageKey`, `FileContent`) |
 
 `AppDbContextModelSnapshot.cs` represents the latest EF Core model used to compare future migrations.
 
@@ -322,10 +327,10 @@ The current business areas are:
 
 ### Card and party-payment rules
 
-- One CardInfo row represents one swipe. `CardInfoRepository.SyncPaymentInfoForPartyAsync` synchronizes the party summary on create/update/delete, including old and new parties when reassigned.
-- `TotalAmount` sums each swipe's `Deduction`; `TotalProfit` sums each swipe's `Profit`. Do not restore the historical latest-value-times-count calculation.
-- `PendingAmount` sums unsettled swipe deductions; `PaidAmount = TotalAmount - PendingAmount`. Latest-row fields such as `SwipeAmount` are metadata, not aggregate formulas.
-- `PaymentInfoRepository.MarkPaidAsync` uses a serializable transaction, settles all pending swipes for the selected summary, and records server UTC time plus authenticated administrator identity.
+- One CardInfo row represents one swipe. `CardInfoRepository.SyncPaymentInfoForPartyAsync` synchronizes the party summary on create/update/delete, including old and new parties when reassigned. Only swipes with `limitUsed = true` create or contribute to `PaymentInfo`; `limitUsed = false` swipes remain in `CardInfo` and Dashboard `totalSwipes`/`totalPartyProfit` without creating party payment obligations.
+- `TotalAmount` sums each `limitUsed = true` swipe's `Deduction`; `TotalProfit` sums each `limitUsed = true` swipe's `Profit`. Do not restore the historical latest-value-times-count calculation.
+- `PendingAmount` sums unsettled `limitUsed = true` swipe deductions; `PaidAmount = TotalAmount - PendingAmount`. Latest-row fields such as `SwipeAmount` are metadata, not aggregate formulas.
+- `PaymentInfoRepository.MarkPaidAsync` uses a serializable transaction, settles all pending `limitUsed = true` swipes for the selected summary, and records server UTC time plus authenticated administrator identity. `limitUsed = false` swipes are not settled and remain editable/deletable.
 - Settled swipes cannot be updated or deleted. A new swipe can reopen the same lifetime summary as Pending while preserving prior paid value.
 - Party identity is text-based. Preserve trimming and inspect database collation/case behavior before changing grouping.
 
@@ -353,7 +358,7 @@ The current business areas are:
 
 | Response field | Source/formula |
 |---|---|
-| `totalBankBalance` | Aggregate bank balance formula above |
+| `totalBankBalance` | Aggregate bank balance across active (`IsActive = true`) bank accounts only |
 | `totalAvailableCash` | Aggregate cash formula above |
 | `totalSwipes` | CardInfo row count |
 | `totalPartyProfit` | Sum of CardInfo.Profit |
@@ -363,12 +368,12 @@ The current business areas are:
 | `availableStockValue` | Sum of Amount for those Available rows |
 | `pendingStockPayable` | Sum of OutstandingAmount for Payable obligations |
 | `pendingStockReceivable` | Sum of OutstandingAmount for Receivable obligations |
-| `totalCapital` | `totalBankBalance + totalAvailableCash` |
+| `totalCapital` | `totalBankBalance + totalAvailableCash` (excludes inactive bank accounts) |
 | `totalOwedToYou` | `pendingStockReceivable` |
 | `totalYouOwe` | `pendingStockPayable + totalPendingPartyPayment` |
 | `netPosition` | `totalOwedToYou - totalYouOwe` |
 | `stockAvailablePct` | `round(availableStockCount / totalStockItems * 100, 1)` (0 when `totalStockItems == 0`) |
-| `accounts` | Per-account `{ accountId, bankName, accountName, currentBalance }` |
+| `accounts` | Per-account `{ accountId, bankName, accountName, currentBalance }` for active accounts only |
 
 Dashboard also exposes `GET /api/Dashboard/monthly-flow`, `GET /api/Dashboard/swipes-daily`, and `GET /api/Dashboard/top-parties` using IST (UTC+05:30) date/month buckets with zero-filling.
 
@@ -470,7 +475,7 @@ dotnet test CardApplication.Tests.sln --no-build --logger trx --results-director
 - Cleanup drops only the exact database created by that fixture, after validating its generated name and disposing hosts/connections. It clears only that database's connection pool, never all application pools. Failed cleanup is reported rather than scanning/deleting databases from other runs.
 - Two unrelated test classes run in parallel to avoid LocalDB connection pressure. Concurrency tests still send simultaneous requests within the same fixture against separate request-scoped DbContexts.
 - The HTTP factory overrides test JWT configuration and the database, retains real authentication/authorization, and checks the resolved database name before requests. There are no production test endpoints or auth bypasses.
-- Coverage includes all 63 current controller method/route pairs, service validation, list search/filtering/sorting, password serialization/redaction, card/stock settlement cycles, audit claims, bank/cash arithmetic, dashboard totals and chart series, bootstrap guards/schema comparison, and targeted concurrency regressions.
+- Coverage includes all 71 current controller method/route pairs, service validation, list search/filtering/sorting, Excel template/import/archive/export workflows, password serialization/redaction, card/stock settlement cycles, audit claims, bank/cash arithmetic, dashboard totals and chart series, bootstrap guards/schema comparison, and targeted concurrency regressions.
 - Use `--filter "FullyQualifiedName~TestName"` for focused iterations. After a production fix, run affected tests and the full suite again on fresh databases. TRX and coverage output live under ignored `bin/`.
 - This is Windows/LocalDB verification, not load testing, a hosted deployment test, or proof that historical migrations can bootstrap a database from zero. The standalone script is the tested initialization path.
 - NuGet currently reports moderate/high advisories for the existing transitive `System.Security.Cryptography.Pkcs` 9.0.11 dependency. Do not suppress these warnings or treat passing functional tests as security clearance.
@@ -529,7 +534,7 @@ Keep the directory tree and summaries concise. Do not add secrets, generated bui
 - Stock source and settlement operations coordinate obligation locks, and bank transfers lock accounts in stable order. Targeted concurrent scenarios are tested, but not every possible cross-operation interleaving or production load pattern.
 - Migration files and standalone SQL should be audited against the target schema before bootstrap or upgrade; the model snapshot alone is not evidence that all tables were created or deployed.
 - Party identity is currently based on normalized `PartyName` text rather than a dedicated Party table.
-- PaymentInfo retains only the latest settlement audit on its lifetime summary; it is not a separate payment-history ledger.
+- PaymentInfo retains only the latest settlement audit (`LastPaidByUserId`/`LastPaidByUsername`) on its lifetime summary; `GET /api/PaymentInfo/{id}/history` derives earlier settlement batches by grouping settled `CardInfo` rows on `SettledAt` (so `paidByUsername` is populated for the latest batch and `null` for older batches).
 - Several response and error behaviors are implemented directly in controllers and services rather than through dedicated DTOs and centralized validation.
 - User and card update methods accept broad domain models, including server-managed fields.
 - The API has no explicit version prefix such as `/api/v1`.

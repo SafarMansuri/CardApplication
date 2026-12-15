@@ -1,3 +1,4 @@
+using CardApplicationAPI.Helpers;
 using CardApplicationAPI.Models;
 using CardApplicationAPI.Models.ResponseModel;
 using CardApplicationAPI.Repositories.Interfaces;
@@ -19,12 +20,18 @@ namespace CardApplicationAPI.Services.Implementations
             "id", "transactionDate", "transactionType", "name", "amount", "remarks", "createdOn", "createdBy"
         };
 
+        private static readonly HashSet<string> AllowedDateFields = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "transactionDate", "createdOn"
+        };
+
         public async Task<InternalActionResult<PaginatedResult<CashLedger>>> GetAllAsync(
             PaginationParams pagination,
             string? search = null,
             string? transactionType = null,
             string? sortBy = null,
-            string? sortDir = null)
+            string? sortDir = null,
+            DateFilterParams? dateFilter = null)
         {
             string? normalizedType = null;
             if (!string.IsNullOrWhiteSpace(transactionType))
@@ -42,7 +49,11 @@ namespace CardApplicationAPI.Services.Implementations
             if (sortDir != null && sortDir != "asc" && sortDir != "desc")
                 return FactoryResponse<PaginatedResult<CashLedger>>.CreateFail("SortDir must be asc or desc.", ApplicationActionStatusCodes.ValidationFailed);
 
-            var result = await _repository.GetAllAsync(pagination, search, normalizedType, sortBy, sortDir);
+            var dateValidation = DateFilterHelper.Resolve(dateFilter, "transactionDate", AllowedDateFields, out var resolvedDate);
+            if (dateValidation != null)
+                return FactoryResponse<PaginatedResult<CashLedger>>.CreateFail(dateValidation, ApplicationActionStatusCodes.ValidationFailed);
+
+            var result = await _repository.GetAllAsync(pagination, search, normalizedType, sortBy, sortDir, resolvedDate);
             return FactoryResponse<PaginatedResult<CashLedger>>.CreateSuccess(result, "Cash ledger retrieved successfully.");
         }
 

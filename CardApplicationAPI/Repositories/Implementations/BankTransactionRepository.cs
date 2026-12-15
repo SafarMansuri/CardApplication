@@ -1,5 +1,6 @@
 using CardApplicationAPI.Data.DBContext;
 using CardApplicationAPI.Data.Entities;
+using CardApplicationAPI.Helpers;
 using CardApplicationAPI.Models;
 using CardApplicationAPI.Models.ResponseModel;
 using CardApplicationAPI.Repositories.Interfaces;
@@ -22,7 +23,8 @@ namespace CardApplicationAPI.Repositories.Implementations
             string? search = null,
             IReadOnlyCollection<string>? transactionTypes = null,
             string? sortBy = null,
-            string? sortDir = null)
+            string? sortDir = null,
+            ResolvedDateFilter? dateFilter = null)
         {
             var query = _context.BankTransactions
                 .AsNoTracking()
@@ -30,7 +32,7 @@ namespace CardApplicationAPI.Repositories.Implementations
                 .Include(x => x.RelatedAccount)
                 .AsQueryable();
 
-            query = ApplyFiltersAndSort(query, search, transactionTypes, sortBy, sortDir);
+            query = ApplyFiltersAndSort(query, search, transactionTypes, sortBy, sortDir, dateFilter);
             var page = await query.ToPaginatedResultAsync(pagination);
 
             return new PaginatedResult<BankTransaction>
@@ -56,7 +58,8 @@ namespace CardApplicationAPI.Repositories.Implementations
             string? search = null,
             IReadOnlyCollection<string>? transactionTypes = null,
             string? sortBy = null,
-            string? sortDir = null)
+            string? sortDir = null,
+            ResolvedDateFilter? dateFilter = null)
         {
             var query = _context.BankTransactions
                 .AsNoTracking()
@@ -64,7 +67,7 @@ namespace CardApplicationAPI.Repositories.Implementations
                 .Include(x => x.RelatedAccount)
                 .Where(x => x.AccountId == accountId);
 
-            query = ApplyFiltersAndSort(query, search, transactionTypes, sortBy, sortDir);
+            query = ApplyFiltersAndSort(query, search, transactionTypes, sortBy, sortDir, dateFilter);
             var page = await query.ToPaginatedResultAsync(pagination);
 
             return new PaginatedResult<BankTransaction>
@@ -79,7 +82,8 @@ namespace CardApplicationAPI.Repositories.Implementations
             string? search,
             IReadOnlyCollection<string>? transactionTypes,
             string? sortBy,
-            string? sortDir)
+            string? sortDir,
+            ResolvedDateFilter? dateFilter)
         {
             if (!string.IsNullOrWhiteSpace(search))
             {
@@ -95,6 +99,15 @@ namespace CardApplicationAPI.Repositories.Implementations
             {
                 var typeArray = transactionTypes.ToArray();
                 query = query.Where(x => typeArray.Contains(x.TransactionType));
+            }
+
+            if (dateFilter != null && dateFilter.HasRange)
+            {
+                query = dateFilter.DateField switch
+                {
+                    "createdat" => query.ApplyDateFilter(dateFilter, x => x.CreatedAt),
+                    _ => query.ApplyDateFilter(dateFilter, x => x.TransactionDate)
+                };
             }
 
             var asc = string.Equals(sortDir, "asc", StringComparison.OrdinalIgnoreCase);

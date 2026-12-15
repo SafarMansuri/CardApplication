@@ -20,9 +20,9 @@ public sealed class DatabaseSchemaTests
         await using var db = database.CreateContext();
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         Assert.False(db.Database.HasPendingModelChanges());
-        Assert.Equal(11, await database.ScalarAsync<int>("SELECT COUNT(*) FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo')"));
-        Assert.Equal(7, await database.ScalarAsync<int>("SELECT COUNT(*) FROM sys.indexes WHERE index_id > 0 AND is_primary_key = 0 AND object_id IN (SELECT object_id FROM sys.tables)"));
-        Assert.Equal(10, await database.ScalarAsync<int>("SELECT COUNT(*) FROM sys.check_constraints"));
+        Assert.Equal(12, await database.ScalarAsync<int>("SELECT COUNT(*) FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo')"));
+        Assert.Equal(8, await database.ScalarAsync<int>("SELECT COUNT(*) FROM sys.indexes WHERE index_id > 0 AND is_primary_key = 0 AND object_id IN (SELECT object_id FROM sys.tables)"));
+        Assert.Equal(13, await database.ScalarAsync<int>("SELECT COUNT(*) FROM sys.check_constraints"));
         Assert.Equal(4, await database.ScalarAsync<int>("SELECT COUNT(*) FROM sys.foreign_keys"));
         var model = db.GetService<IDesignTimeModel>().Model.GetRelationalModel();
         await using var connection = new SqlConnection(database.ConnectionString);
@@ -45,6 +45,7 @@ public sealed class DatabaseSchemaTests
                 var storeType = type switch
                 {
                     "nvarchar" => $"nvarchar({(reader.GetInt16(2) == -1 ? "max" : (reader.GetInt16(2) / 2).ToString())})",
+                    "varbinary" => $"varbinary({(reader.GetInt16(2) == -1 ? "max" : reader.GetInt16(2).ToString())})",
                     "decimal" => $"decimal({reader.GetByte(3)},{reader.GetByte(4)})",
                     _ => type
                 };

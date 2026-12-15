@@ -22,9 +22,9 @@ namespace CardApplicationAPI.Controllers
         [HttpGet]
         public async Task<ActionResult<InternalActionResult<PaginatedResult<StockPaymentInfo>>>> GetAll(
             [FromQuery] PaginationParams pagination, [FromQuery] string? partyName, [FromQuery] string? inOut,
-            [FromQuery] string? paymentType, [FromQuery] string? status)
+            [FromQuery] string? paymentType, [FromQuery] string? status, [FromQuery] DateFilterParams? dateFilter = null)
         {
-            var result = await _service.GetAllAsync(pagination, partyName, inOut, paymentType, status);
+            var result = await _service.GetAllAsync(pagination, partyName, inOut, paymentType, status, dateFilter);
             return StatusCode((int)result.StatusCode, result);
         }
 

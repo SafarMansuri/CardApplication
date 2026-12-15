@@ -11,7 +11,8 @@ namespace CardApplicationAPI.Repositories.Interfaces
             bool? isSettled = null,
             bool? limitUsed = null,
             string? sortBy = null,
-            string? sortDir = null);
+            string? sortDir = null,
+            ResolvedDateFilter? dateFilter = null);
         Task<CardInfo?> GetByIdAsync(int id);
         Task<CardInfo> CreateAsync(CardInfo model);
         Task<CardInfo> UpdateAsync(CardInfo model);

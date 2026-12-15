@@ -15,8 +15,8 @@ BEGIN TRY
         FROM sys.objects
         WHERE [name] IN (
             N'BankAccounts', N'BankTransactions', N'CardInfo', N'CashLedger',
-            N'PaymentInfo', N'RefreshTokens', N'StockItems', N'StockPaymentInfo',
-            N'StockPaymentHistory', N'Users', N'__EFMigrationsHistory'
+            N'ExcelImportFiles', N'PaymentInfo', N'RefreshTokens', N'StockItems',
+            N'StockPaymentInfo', N'StockPaymentHistory', N'Users', N'__EFMigrationsHistory'
         )
         AND [type] IN (N'U', N'V', N'SN')
     )
@@ -207,9 +207,29 @@ BEGIN TRY
         CONSTRAINT [FK_StockPaymentHistory_StockPaymentInfo_StockPaymentInfoId] FOREIGN KEY ([StockPaymentInfoId]) REFERENCES [dbo].[StockPaymentInfo] ([Id]) ON DELETE CASCADE
     );
 
+    CREATE TABLE [dbo].[ExcelImportFiles] (
+        [Id] int NOT NULL IDENTITY,
+        [Module] nvarchar(30) NOT NULL,
+        [OriginalFileName] nvarchar(255) NOT NULL,
+        [ContentType] nvarchar(150) NOT NULL,
+        [FileSizeBytes] bigint NOT NULL,
+        [RowsImported] int NOT NULL,
+        [StorageProvider] nvarchar(30) NOT NULL,
+        [StorageKey] nvarchar(500) NULL,
+        [FileContent] varbinary(max) NULL,
+        [UploadedByUserId] int NOT NULL,
+        [UploadedByUsername] nvarchar(100) NOT NULL,
+        [UploadedAt] datetime2 NOT NULL,
+        CONSTRAINT [PK_ExcelImportFiles] PRIMARY KEY ([Id]),
+        CONSTRAINT [CK_ExcelImportFiles_FileSizeBytes] CHECK ([FileSizeBytes] > 0),
+        CONSTRAINT [CK_ExcelImportFiles_Module] CHECK ([Module] IN ('CardInfo', 'StockItem')),
+        CONSTRAINT [CK_ExcelImportFiles_RowsImported] CHECK ([RowsImported] > 0)
+    );
+
     CREATE UNIQUE INDEX [IX_BankAccounts_AccountName] ON [dbo].[BankAccounts] ([AccountName]);
     CREATE INDEX [IX_BankTransactions_AccountId] ON [dbo].[BankTransactions] ([AccountId]);
     CREATE INDEX [IX_BankTransactions_RelatedAccountId] ON [dbo].[BankTransactions] ([RelatedAccountId]);
+    CREATE INDEX [IX_ExcelImportFiles_Module_UploadedAt] ON [dbo].[ExcelImportFiles] ([Module], [UploadedAt]);
     CREATE UNIQUE INDEX [IX_PaymentInfo_PartyName] ON [dbo].[PaymentInfo] ([PartyName]);
     CREATE INDEX [IX_StockPaymentHistory_StockPaymentInfoId_CreatedAt] ON [dbo].[StockPaymentHistory] ([StockPaymentInfoId], [CreatedAt]);
     CREATE UNIQUE INDEX [IX_StockPaymentInfo_StockItemId] ON [dbo].[StockPaymentInfo] ([StockItemId]);
@@ -230,12 +250,13 @@ BEGIN TRY
         (N'20260815124900_AddRefreshTokens', N'10.0.12'),
         (N'20260928120000_AddPartyPaymentSummaries', N'10.0.12'),
         (N'20261010141315_AddPartyPaymentSettlement', N'10.0.12'),
-        (N'20261010160000_AddStockPaymentClassificationAndHistory', N'10.0.12');
+        (N'20261010160000_AddStockPaymentClassificationAndHistory', N'10.0.12'),
+        (N'20261122120000_AddExcelImportFiles', N'10.0.12');
 
     COMMIT TRANSACTION;
 
     SELECT DB_NAME() AS [DatabaseName],
-           N'Created 10 application tables and EF migration baseline through 20261010160000. No users or business data were seeded.' AS [Result];
+           N'Created 11 application tables and EF migration baseline through 20261122120000. No users or business data were seeded.' AS [Result];
 END TRY
 BEGIN CATCH
     IF XACT_STATE() <> 0

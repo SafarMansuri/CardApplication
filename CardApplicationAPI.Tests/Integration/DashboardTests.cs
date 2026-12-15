@@ -93,4 +93,34 @@ public sealed class DashboardTests : ApiTestBase
         Assert.Equal("Supplier", remainingParty["type"]!.GetValue<string>());
         Assert.Equal(200m, Money(remainingParty, "pending"));
     }
+
+    [Fact]
+    public async Task InactiveBankAccounts_AreExcludedFromDashboardBalanceCapitalAndAccounts()
+    {
+        var active = TestData.Account("Active HDFC");
+        active.IsActive = true;
+        active.Id = await Create("/api/BankAccount", active);
+
+        var inactive = TestData.Account("Inactive ICICI");
+        inactive.IsActive = false;
+        inactive.Id = await Create("/api/BankAccount", inactive);
+
+        await Create("/api/BankTransaction", TestData.Transaction(active.Id, "OPENING", 2000m));
+        await Create("/api/BankTransaction", TestData.Transaction(inactive.Id, "OPENING", 900m));
+        await Create("/api/CashLedger", TestData.Cash("OPENING", 300m));
+
+        var summary = Result(await Send(HttpMethod.Get, "/api/Dashboard/summary"));
+        Assert.Equal(2000m, Money(summary, "totalBankBalance"));
+        Assert.Equal(2300m, Money(summary, "totalCapital"));
+        var onlyActive = Assert.Single(summary["accounts"]!.AsArray())!;
+        Assert.Equal(active.Id, onlyActive["accountId"]!.GetValue<int>());
+        Assert.Equal(2000m, Money(onlyActive, "currentBalance"));
+
+        inactive.IsActive = true;
+        await Send(HttpMethod.Put, $"/api/BankAccount/{inactive.Id}", inactive);
+        var reactivated = Result(await Send(HttpMethod.Get, "/api/Dashboard/summary"));
+        Assert.Equal(2900m, Money(reactivated, "totalBankBalance"));
+        Assert.Equal(3200m, Money(reactivated, "totalCapital"));
+        Assert.Equal(2, reactivated["accounts"]!.AsArray().Count);
+    }
 }

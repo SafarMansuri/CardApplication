@@ -1,4 +1,5 @@
-﻿using CardApplicationAPI.Models;
+﻿using CardApplicationAPI.Helpers;
+using CardApplicationAPI.Models;
 using CardApplicationAPI.Models.ResponseModel;
 using CardApplicationAPI.Repositories.Interfaces;
 using CardApplicationAPI.Services.Interfaces;
@@ -14,11 +15,16 @@ namespace CardApplicationAPI.Services.Implementations
             _repository = repository;
         }
 
-        private static readonly HashSet<string> AllowedSortFields = new(StringComparer.OrdinalIgnoreCase)
+        internal static readonly HashSet<string> AllowedSortFields = new(StringComparer.OrdinalIgnoreCase)
         {
             "id", "date", "partyName", "cardName", "cardNumber", "bankName", "deduction",
             "profit", "pos", "model", "swipePerson", "merchant", "limitUsed",
             "isSettled", "settledAt", "createdat", "updatedat"
+        };
+
+        internal static readonly HashSet<string> AllowedDateFields = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "date", "settledAt", "createdAt"
         };
 
         public async Task<InternalActionResult<PaginatedResult<CardInfo>>> GetAllAsync(
@@ -27,13 +33,18 @@ namespace CardApplicationAPI.Services.Implementations
             bool? isSettled = null,
             bool? limitUsed = null,
             string? sortBy = null,
-            string? sortDir = null)
+            string? sortDir = null,
+            DateFilterParams? dateFilter = null)
         {
             var sortValidation = ValidateSort(ref sortBy, ref sortDir);
             if (sortValidation != null)
                 return FactoryResponse<PaginatedResult<CardInfo>>.CreateFail(sortValidation, ApplicationActionStatusCodes.ValidationFailed);
 
-            var result = await _repository.GetAllAsync(pagination, search, isSettled, limitUsed, sortBy, sortDir);
+            var dateValidation = DateFilterHelper.Resolve(dateFilter, "date", AllowedDateFields, out var resolvedDate);
+            if (dateValidation != null)
+                return FactoryResponse<PaginatedResult<CardInfo>>.CreateFail(dateValidation, ApplicationActionStatusCodes.ValidationFailed);
+
+            var result = await _repository.GetAllAsync(pagination, search, isSettled, limitUsed, sortBy, sortDir, resolvedDate);
             return FactoryResponse<PaginatedResult<CardInfo>>.CreateSuccess(result, "Card info retrieved successfully.");
         }
 

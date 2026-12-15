@@ -10,7 +10,8 @@ namespace CardApplicationAPI.Services.Interfaces
             string? search = null,
             string? role = null,
             string? sortBy = null,
-            string? sortDir = null);
+            string? sortDir = null,
+            DateFilterParams? dateFilter = null);
         Task<InternalActionResult<UserRoleSummary>> GetSummaryAsync();
         Task<InternalActionResult<Users?>> GetByIdAsync(int id);
         Task<InternalActionResult<Users>> AddAsync(Users user);

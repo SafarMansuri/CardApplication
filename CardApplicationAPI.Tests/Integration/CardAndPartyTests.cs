@@ -50,6 +50,32 @@ public sealed class CardAndPartyTests : ApiTestBase
     }
 
     [Fact]
+    public async Task SwipeAmount_IsPersistedAndDoesNotChangePartyPaymentCalculations()
+    {
+        var card = TestData.Card(amount: 325m, profit: 35m);
+        card.SwipeAmount = 5000m;
+        card.Id = await Create("/api/CardInfo", card);
+
+        var response = Result(await Send(HttpMethod.Get, $"/api/CardInfo/{card.Id}"));
+        Assert.Equal(5000m, Money(response, "swipeAmount"));
+        var cards = Items(await Send(HttpMethod.Get, "/api/CardInfo?sortBy=swipeAmount&sortDir=desc"));
+        Assert.Equal(5000m, Money(cards[0]!, "swipeAmount"));
+
+        var summary = Assert.Single(Items(await Send(HttpMethod.Get, "/api/PaymentInfo?partyName=Test%20Party")))!;
+        Assert.Equal(325m, Money(summary, "pendingAmount"));
+        Assert.Equal(325m, Money(summary, "totalAmount"));
+
+        card.SwipeAmount = 6000m;
+        await Send(HttpMethod.Put, $"/api/CardInfo/{card.Id}", card);
+        response = Result(await Send(HttpMethod.Get, $"/api/CardInfo/{card.Id}"));
+        Assert.Equal(6000m, Money(response, "swipeAmount"));
+
+        var invalidCard = TestData.Card();
+        invalidCard.SwipeAmount = -1m;
+        await Send(HttpMethod.Post, "/api/CardInfo", invalidCard, HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task PendingCrud_ResynchronizesBothParties_AndIgnoresClientSettlement()
     {
         var card = TestData.Card("Original");

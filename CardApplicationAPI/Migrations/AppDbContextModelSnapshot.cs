@@ -149,6 +149,9 @@ namespace CardApplicationAPI.Migrations
                     b.Property<decimal?>("Deduction")
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<decimal?>("SwipeAmount")
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<string>("IMEI")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
@@ -159,6 +162,19 @@ namespace CardApplicationAPI.Migrations
                     b.Property<string>("Merchant")
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
+
+                    b.Property<decimal?>("MerchantCommissionAmount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<bool>("MerchantIsSettled")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("MerchantSettledAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("MerchantPaymentRoute")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
 
                     b.Property<string>("Model")
                         .HasMaxLength(200)

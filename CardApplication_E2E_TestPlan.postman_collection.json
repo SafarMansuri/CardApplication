@@ -1,0 +1,1507 @@
+{
+	"info": {
+		"name": "CardApplication — Full E2E Test Plan",
+		"description": "Complete end-to-end testing collection covering all 14 phases: clean slate, bank accounts, cash ledger, card swipes (with and without merchant routes), merchant settlement, party settlement, stock items, Excel import/export, date filters, merchant validation, role-based access, and dashboard verification.\n\nIMPORTANT: Run phases in order (Phase 0 → 14). Many requests depend on IDs from earlier phases.\n\nAfter each POST that creates a resource, copy the returned `id` from the response and paste it into the collection variables (e.g., `hdfcAccountId`, `alphaPaymentInfoId`, etc.).",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+	},
+	"variable": [
+		{ "key": "baseUrl", "value": "https://localhost:7154", "type": "string" },
+		{ "key": "token", "value": "", "type": "string" },
+		{ "key": "userToken", "value": "", "type": "string" },
+		{ "key": "hdfcAccountId", "value": "", "type": "string" },
+		{ "key": "iciciAccountId", "value": "", "type": "string" },
+		{ "key": "alphaCard1Id", "value": "", "type": "string" },
+		{ "key": "alphaCard2Id", "value": "", "type": "string" },
+		{ "key": "betaCard1Id", "value": "", "type": "string" },
+		{ "key": "gammaCardId", "value": "", "type": "string" },
+		{ "key": "deltaCardId", "value": "", "type": "string" },
+		{ "key": "alphaPaymentInfoId", "value": "", "type": "string" },
+		{ "key": "gammaPaymentInfoId", "value": "", "type": "string" },
+		{ "key": "deltaPaymentInfoId", "value": "", "type": "string" },
+		{ "key": "stockInId1", "value": "", "type": "string" },
+		{ "key": "stockOutId1", "value": "", "type": "string" },
+		{ "key": "stockInId2", "value": "", "type": "string" },
+		{ "key": "stockPaymentId1", "value": "", "type": "string" },
+		{ "key": "stockPaymentId2", "value": "", "type": "string" },
+		{ "key": "importFileId", "value": "", "type": "string" },
+		{ "key": "alphaReopenCardId", "value": "", "type": "string" },
+		{ "key": "userId", "value": "", "type": "string" }
+	],
+	"item": [
+		{
+			"name": "Phase 0 — Clean Slate & Seed",
+			"description": "Seed the master user, login, and verify the dashboard is empty.",
+			"item": [
+				{
+					"name": "0.1 Seed Master User",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": "{{baseUrl}}/api/Auth/seed",
+						"description": "Expected: 200 — Master user created. If already seeded, may return conflict."
+					}
+				},
+				{
+					"name": "0.2 Login as Master",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var json = pm.response.json();",
+									"if (json.accessToken) {",
+									"    pm.collectionVariables.set('token', json.accessToken);",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"username\": \"master\",\n  \"password\": \"Master@123\"\n}"
+						},
+						"url": "{{baseUrl}}/api/Auth/login",
+						"description": "Expected: 200 — Save accessToken to collection variable `token`."
+					}
+				},
+				{
+					"name": "0.3 Dashboard — All Zeros",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/Dashboard/summary",
+						"description": "Expected: 200 — All numeric fields = 0, accounts = []."
+					}
+				}
+			]
+		},
+		{
+			"name": "Phase 1 — Bank Accounts & Transactions",
+			"description": "Create 2 bank accounts, add OPENING/IN/OUT transactions, test transfers, active/inactive toggle.\n\nDashboard checkpoint after this phase:\ntotalBankBalance=73000, totalAvailableCash=0, totalCapital=73000, totalSwipes=0, totalPartyProfit=0, totalPendingPartyPayment=0, totalStockItems=0, totalOwedToYou=0, totalYouOwe=0, netPosition=0",
+			"item": [
+				{
+					"name": "1.1a Create HDFC Current Account",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var json = pm.response.json();",
+									"if (json.resultObject && json.resultObject.id) {",
+									"    pm.collectionVariables.set('hdfcAccountId', json.resultObject.id);",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{token}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"accountName\": \"HDFC Current\",\n  \"bankName\": \"HDFC Bank\",\n  \"accountNo\": \"50100012345678\",\n  \"isActive\": true\n}"
+						},
+						"url": "{{baseUrl}}/api/BankAccount",
+						"description": "Expected: 201 — Save resultObject.id as hdfcAccountId."
+					}
+				},
+				{
+					"name": "1.1b Create ICICI Savings Account",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var json = pm.response.json();",
+									"if (json.resultObject && json.resultObject.id) {",
+									"    pm.collectionVariables.set('iciciAccountId', json.resultObject.id);",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{token}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"accountName\": \"ICICI Savings\",\n  \"bankName\": \"ICICI Bank\",\n  \"accountNo\": \"00201234567890\",\n  \"isActive\": true\n}"
+						},
+						"url": "{{baseUrl}}/api/BankAccount",
+						"description": "Expected: 201 — Save resultObject.id as iciciAccountId."
+					}
+				},
+				{
+					"name": "1.2 OPENING 50000 to HDFC",
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{token}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"accountId\": {{hdfcAccountId}},\n  \"transactionDate\": \"2026-12-20T10:00:00\",\n  \"transactionType\": \"OPENING\",\n  \"amount\": 50000.00,\n  \"referenceNo\": \"OPEN-HDFC-001\",\n  \"remarks\": \"Opening balance HDFC\"\n}"
+						},
+						"url": "{{baseUrl}}/api/BankTransaction",
+						"description": "Expected: 201. Dashboard: totalBankBalance=50000."
+					}
+				},
+				{
+					"name": "1.3 OPENING 20000 to ICICI",
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{token}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"accountId\": {{iciciAccountId}},\n  \"transactionDate\": \"2026-12-20T10:00:00\",\n  \"transactionType\": \"OPENING\",\n  \"amount\": 20000.00,\n  \"referenceNo\": \"OPEN-ICICI-001\",\n  \"remarks\": \"Opening balance ICICI\"\n}"
+						},
+						"url": "{{baseUrl}}/api/BankTransaction",
+						"description": "Expected: 201. Dashboard: totalBankBalance=70000."
+					}
+				},
+				{
+					"name": "1.4 IN 5000 to HDFC",
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{token}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"accountId\": {{hdfcAccountId}},\n  \"transactionDate\": \"2026-12-21T11:00:00\",\n  \"transactionType\": \"IN\",\n  \"amount\": 5000.00,\n  \"referenceNo\": \"IN-HDFC-001\",\n  \"remarks\": \"Customer payment received\"\n}"
+						},
+						"url": "{{baseUrl}}/api/BankTransaction",
+						"description": "Expected: 201. Dashboard: totalBankBalance=75000."
+					}
+				},
+				{
+					"name": "1.5 OUT 2000 from ICICI",
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{token}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"accountId\": {{iciciAccountId}},\n  \"transactionDate\": \"2026-12-21T12:00:00\",\n  \"transactionType\": \"OUT\",\n  \"amount\": 2000.00,\n  \"referenceNo\": \"OUT-ICICI-001\",\n  \"remarks\": \"Supplier payment\"\n}"
+						},
+						"url": "{{baseUrl}}/api/BankTransaction",
+						"description": "Expected: 201. Dashboard: totalBankBalance=73000."
+					}
+				},
+				{
+					"name": "1.6 Transfer 10000 HDFC → ICICI",
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{token}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"fromAccountId\": {{hdfcAccountId}},\n  \"toAccountId\": {{iciciAccountId}},\n  \"transactionDate\": \"2026-12-21T14:00:00\",\n  \"amount\": 10000.00,\n  \"referenceNo\": \"TRF-001\",\n  \"remarks\": \"Move funds to savings\"\n}"
+						},
+						"url": "{{baseUrl}}/api/BankTransaction/transfer",
+						"description": "Expected: 201. totalBankBalance stays 73000. HDFC=45000-10000=45000, ICICI=18000+10000=28000."
+					}
+				},
+				{
+					"name": "1.7 Deactivate ICICI",
+					"request": {
+						"method": "PUT",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{token}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"id\": {{iciciAccountId}},\n  \"accountName\": \"ICICI Savings\",\n  \"bankName\": \"ICICI Bank\",\n  \"accountNo\": \"00201234567890\",\n  \"isActive\": false\n}"
+						},
+						"url": "{{baseUrl}}/api/BankAccount/{{iciciAccountId}}",
+						"description": "Expected: 200. Dashboard: totalBankBalance=45000 (only HDFC), accounts shows only HDFC."
+					}
+				},
+				{
+					"name": "1.7b Dashboard — ICICI Inactive",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/Dashboard/summary",
+						"description": "Expected: totalBankBalance=45000, totalCapital=45000, accounts has 1 entry (HDFC only)."
+					}
+				},
+				{
+					"name": "1.8 Reactivate ICICI",
+					"request": {
+						"method": "PUT",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{token}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"id\": {{iciciAccountId}},\n  \"accountName\": \"ICICI Savings\",\n  \"bankName\": \"ICICI Bank\",\n  \"accountNo\": \"00201234567890\",\n  \"isActive\": true\n}"
+						},
+						"url": "{{baseUrl}}/api/BankAccount/{{iciciAccountId}}",
+						"description": "Expected: 200. Dashboard: totalBankBalance=73000, accounts has 2 entries."
+					}
+				},
+				{
+					"name": "1.9 Account Summaries",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/BankAccount/summary/accounts",
+						"description": "Expected: HDFC bal=45000 (opening=50000, in=5000, trfOut=10000); ICICI bal=28000 (opening=20000, out=2000, trfIn=10000)."
+					}
+				},
+				{
+					"name": "1.10 Monthly Flow",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/Dashboard/monthly-flow?months=1",
+						"description": "Expected: Current month bankIn=5000, bankOut=2000."
+					}
+				},
+				{
+					"name": "1.11 Dashboard Checkpoint — Phase 1",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/Dashboard/summary",
+						"description": "Expected: totalBankBalance=73000, totalAvailableCash=0, totalCapital=73000, totalSwipes=0, totalPartyProfit=0, totalPendingPartyPayment=0, totalStockItems=0, totalOwedToYou=0, totalYouOwe=0, netPosition=0."
+					}
+				}
+			]
+		},
+		{
+			"name": "Phase 2 — Cash Ledger",
+			"description": "Create cash OPENING/IN/OUT entries.\n\nDashboard checkpoint: totalBankBalance=73000, totalAvailableCash=11500, totalCapital=84500",
+			"item": [
+				{
+					"name": "2.1 Cash OPENING 10000",
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{token}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"transactionDate\": \"2026-12-20T09:00:00\",\n  \"transactionType\": \"OPENING\",\n  \"name\": \"Cash in hand\",\n  \"amount\": 10000.00,\n  \"remarks\": \"Opening cash balance\",\n  \"createdBy\": \"master\"\n}"
+						},
+						"url": "{{baseUrl}}/api/CashLedger",
+						"description": "Expected: 201. totalAvailableCash=10000."
+					}
+				},
+				{
+					"name": "2.2 Cash IN 3000",
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{token}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"transactionDate\": \"2026-12-21T10:00:00\",\n  \"transactionType\": \"IN\",\n  \"name\": \"Walk-in customer cash\",\n  \"amount\": 3000.00,\n  \"remarks\": \"Cash received from sale\",\n  \"createdBy\": \"master\"\n}"
+						},
+						"url": "{{baseUrl}}/api/CashLedger",
+						"description": "Expected: 201. totalAvailableCash=13000."
+					}
+				},
+				{
+					"name": "2.3 Cash OUT 1500",
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{token}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"transactionDate\": \"2026-12-21T15:00:00\",\n  \"transactionType\": \"OUT\",\n  \"name\": \"Petty cash expense\",\n  \"amount\": 1500.00,\n  \"remarks\": \"Office supplies\",\n  \"createdBy\": \"master\"\n}"
+						},
+						"url": "{{baseUrl}}/api/CashLedger",
+						"description": "Expected: 201. totalAvailableCash=11500."
+					}
+				},
+				{
+					"name": "2.4 Cash Current Balance",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/CashLedger/summary/current",
+						"description": "Expected: 11500."
+					}
+				},
+				{
+					"name": "2.5 Dashboard Checkpoint — Phase 2",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/Dashboard/summary",
+						"description": "Expected: totalBankBalance=73000, totalAvailableCash=11500, totalCapital=84500, all other fields still 0."
+					}
+				}
+			]
+		},
+		{
+			"name": "Phase 3 — Card Swipes (No Merchant)",
+			"description": "Create card swipes with and without limitUsed.\n\nDashboard checkpoint: totalSwipes=3, totalPartyProfit=1000, totalPendingPartyPayment=40000, totalYouOwe=40000, netPosition=-40000",
+			"item": [
+				{
+					"name": "3.1 Alpha — HDFC limitUsed=true",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var json = pm.response.json();",
+									"if (json.resultObject && json.resultObject.id) {",
+									"    pm.collectionVariables.set('alphaCard1Id', json.resultObject.id);",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{token}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"cardName\": \"HDFC Regalia\",\n  \"cardNumber\": \"4111222233334444\",\n  \"partyName\": \"Alpha Enterprises\",\n  \"bankName\": \"HDFC\",\n  \"swipeAmount\": 50000.00,\n  \"deduction\": 25000.00,\n  \"profit\": 500.00,\n  \"date\": \"2026-12-21T10:00:00\",\n  \"limitUsed\": true,\n  \"model\": \"iPhone 16 Pro\",\n  \"swipePerson\": \"Amit\",\n  \"remarks\": \"Alpha first swipe\"\n}"
+						},
+						"url": "{{baseUrl}}/api/CardInfo",
+						"description": "Expected: 201 — PaymentInfo for Alpha created with pendingAmount=25000."
+					}
+				},
+				{
+					"name": "3.2 Alpha — ICICI limitUsed=true",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var json = pm.response.json();",
+									"if (json.resultObject && json.resultObject.id) {",
+									"    pm.collectionVariables.set('alphaCard2Id', json.resultObject.id);",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{token}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"cardName\": \"ICICI Coral\",\n  \"cardNumber\": \"5222333344445555\",\n  \"partyName\": \"Alpha Enterprises\",\n  \"bankName\": \"ICICI\",\n  \"swipeAmount\": 30000.00,\n  \"deduction\": 15000.00,\n  \"profit\": 300.00,\n  \"date\": \"2026-12-21T11:00:00\",\n  \"limitUsed\": true,\n  \"model\": \"Galaxy S25\",\n  \"swipePerson\": \"Priya\",\n  \"remarks\": \"Alpha second swipe\"\n}"
+						},
+						"url": "{{baseUrl}}/api/CardInfo",
+						"description": "Expected: 201 — PaymentInfo Alpha updated: pendingAmount=40000, totalProfit=800, swipeCount=2."
+					}
+				},
+				{
+					"name": "3.3 Beta — limitUsed=false",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var json = pm.response.json();",
+									"if (json.resultObject && json.resultObject.id) {",
+									"    pm.collectionVariables.set('betaCard1Id', json.resultObject.id);",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{token}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"cardName\": \"Axis Buzz\",\n  \"cardNumber\": \"6333444455556666\",\n  \"partyName\": \"Beta Traders\",\n  \"bankName\": \"HDFC\",\n  \"swipeAmount\": 20000.00,\n  \"deduction\": 10000.00,\n  \"profit\": 200.00,\n  \"date\": \"2026-12-21T12:00:00\",\n  \"limitUsed\": false,\n  \"swipePerson\": \"Ravi\",\n  \"remarks\": \"No limit used — excluded from PaymentInfo\"\n}"
+						},
+						"url": "{{baseUrl}}/api/CardInfo",
+						"description": "Expected: 201 — No PaymentInfo for Beta. Dashboard: totalSwipes=3, totalPartyProfit=1000."
+					}
+				},
+				{
+					"name": "3.4 Dashboard Checkpoint — Phase 3",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/Dashboard/summary",
+						"description": "Expected: totalSwipes=3, totalPartyProfit=1000, totalPendingPartyPayment=40000, totalYouOwe=40000, netPosition=-40000."
+					}
+				},
+				{
+					"name": "3.5 Daily Swipes",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/Dashboard/swipes-daily?days=1",
+						"description": "Expected: today count=3, amount=50000, profit=1000."
+					}
+				},
+				{
+					"name": "3.6 Top Parties",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/Dashboard/top-parties?limit=5",
+						"description": "Expected: Alpha Enterprises pending=40000 (CardParty)."
+					}
+				},
+				{
+					"name": "3.7 Party Analytics",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/PaymentInfo/analytics?topCount=5",
+						"description": "Expected: Alpha + Beta both appear (analytics includes limitUsed=false). Alpha rank=1 by totalProfit=800."
+					}
+				},
+				{
+					"name": "3.8 PaymentInfo List (get Alpha ID)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var json = pm.response.json();",
+									"if (json.resultObject && json.resultObject.items) {",
+									"    var alpha = json.resultObject.items.find(i => i.partyName === 'Alpha Enterprises');",
+									"    if (alpha) pm.collectionVariables.set('alphaPaymentInfoId', alpha.id);",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/PaymentInfo",
+						"description": "Expected: 1 party (Alpha). Save Alpha's id as alphaPaymentInfoId."
+					}
+				},
+				{
+					"name": "3.9 Alpha Party Detail",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/PaymentInfo/{{alphaPaymentInfoId}}",
+						"description": "Expected: uniqueCardsCount=2, totalSwipes=2, limitUsedSwipes=2, cards has HDFC Regalia + ICICI Coral."
+					}
+				},
+				{
+					"name": "3.10 Alpha Party Transactions",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/PaymentInfo/{{alphaPaymentInfoId}}/transactions",
+						"description": "Expected: 2 CardInfo swipes for Alpha Enterprises."
+					}
+				}
+			]
+		},
+		{
+			"name": "Phase 4 — Card with Merchant (MerchantPaysBusiness)",
+			"description": "Create a card swipe with MerchantPaysBusiness route.\n\nMerchant due = Deduction + Commission = 20000 + 100 = 20100.",
+			"item": [
+				{
+					"name": "4.1 Gamma — MerchantPaysBusiness",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var json = pm.response.json();",
+									"if (json.resultObject && json.resultObject.id) {",
+									"    pm.collectionVariables.set('gammaCardId', json.resultObject.id);",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{token}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"cardName\": \"SBI SimplyCLICK\",\n  \"cardNumber\": \"7444555566667777\",\n  \"partyName\": \"Gamma Corp\",\n  \"bankName\": \"SBI\",\n  \"swipeAmount\": 40000.00,\n  \"deduction\": 20000.00,\n  \"profit\": 400.00,\n  \"date\": \"2026-12-22T10:00:00\",\n  \"limitUsed\": true,\n  \"merchant\": \"City Electronics\",\n  \"merchantPaymentRoute\": \"MerchantPaysBusiness\",\n  \"merchantCommissionAmount\": 100.00,\n  \"swipePerson\": \"Amit\",\n  \"remarks\": \"Business route — merchant pays business\"\n}"
+						},
+						"url": "{{baseUrl}}/api/CardInfo",
+						"description": "Expected: 201 — PaymentInfo Gamma created pending=20000. Merchant City Electronics due=20100."
+					}
+				},
+				{
+					"name": "4.2 Merchant Summary",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/MerchantPayment/summary",
+						"description": "Expected: City Electronics swipeCount=1, totalAmountUsed=20000, totalCommission=100, businessRouteAmountDue=20100, totalAmountDue=20100, pendingAmount=20100, paymentStatus=Pending."
+					}
+				},
+				{
+					"name": "4.3 Merchant Transactions",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/MerchantPayment/transactions?merchantName=City%20Electronics",
+						"description": "Expected: 1 swipe row."
+					}
+				},
+				{
+					"name": "4.4 Dashboard Checkpoint — Phase 4",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/Dashboard/summary",
+						"description": "Expected: totalSwipes=4, totalPartyProfit=1400, totalPendingPartyPayment=60000."
+					}
+				}
+			]
+		},
+		{
+			"name": "Phase 5 — Card with Merchant (MerchantPaysPartyDirectly)",
+			"description": "Create a card swipe with MerchantPaysPartyDirectly route.\n\nMerchant due = Commission only = 150. Party deduction (30000) will be settled separately.",
+			"item": [
+				{
+					"name": "5.1 Delta — MerchantPaysPartyDirectly",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var json = pm.response.json();",
+									"if (json.resultObject && json.resultObject.id) {",
+									"    pm.collectionVariables.set('deltaCardId', json.resultObject.id);",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{token}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"cardName\": \"Axis Magnus\",\n  \"cardNumber\": \"8555666677778888\",\n  \"partyName\": \"Delta LLC\",\n  \"bankName\": \"Axis\",\n  \"swipeAmount\": 50000.00,\n  \"deduction\": 30000.00,\n  \"profit\": 600.00,\n  \"date\": \"2026-12-22T11:00:00\",\n  \"limitUsed\": true,\n  \"merchant\": \"City Electronics\",\n  \"merchantPaymentRoute\": \"MerchantPaysPartyDirectly\",\n  \"merchantCommissionAmount\": 150.00,\n  \"swipePerson\": \"Priya\",\n  \"remarks\": \"Direct route — merchant pays party directly\"\n}"
+						},
+						"url": "{{baseUrl}}/api/CardInfo",
+						"description": "Expected: 201 — PaymentInfo Delta created pending=30000. Merchant updated: 2 swipes."
+					}
+				},
+				{
+					"name": "5.2 Merchant Summary (Updated)",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/MerchantPayment/summary",
+						"description": "Expected: City Electronics swipeCount=2, businessRouteAmountDue=20100, directRouteCommissionDue=150, totalAmountDue=20250, pendingAmount=20250."
+					}
+				},
+				{
+					"name": "5.3 PaymentInfo List (3 parties)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var json = pm.response.json();",
+									"if (json.resultObject && json.resultObject.items) {",
+									"    var gamma = json.resultObject.items.find(i => i.partyName === 'Gamma Corp');",
+									"    var delta = json.resultObject.items.find(i => i.partyName === 'Delta LLC');",
+									"    if (gamma) pm.collectionVariables.set('gammaPaymentInfoId', gamma.id);",
+									"    if (delta) pm.collectionVariables.set('deltaPaymentInfoId', delta.id);",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/PaymentInfo",
+						"description": "Expected: 3 parties — Alpha (40000), Gamma (20000), Delta (30000). Save gammaPaymentInfoId and deltaPaymentInfoId."
+					}
+				},
+				{
+					"name": "5.4 Dashboard Checkpoint — Phase 5",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/Dashboard/summary",
+						"description": "Expected: totalSwipes=5, totalPartyProfit=2000, totalPendingPartyPayment=90000, totalYouOwe=90000."
+					}
+				}
+			]
+		},
+		{
+			"name": "Phase 6 — Merchant Settlement",
+			"description": "Test merchant settlement role restriction, full settlement, and independence from party settlement.",
+			"item": [
+				{
+					"name": "6.1 User Role — Merchant Mark-Paid (expect 403)",
+					"request": {
+						"method": "PATCH",
+						"header": [{ "key": "Authorization", "value": "Bearer {{userToken}}" }],
+						"url": "{{baseUrl}}/api/MerchantPayment/mark-paid?merchantName=City%20Electronics",
+						"description": "Expected: 403 Forbidden. Set userToken variable first (create User via POST /api/Users, login with that user)."
+					}
+				},
+				{
+					"name": "6.2 Admin — Settle Merchant",
+					"request": {
+						"method": "PATCH",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/MerchantPayment/mark-paid?merchantName=City%20Electronics",
+						"description": "Expected: 200 — paidAmount=20250, pendingAmount=0, paymentStatus=Paid."
+					}
+				},
+				{
+					"name": "6.3 Verify Gamma Card — merchantIsSettled",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/CardInfo/{{gammaCardId}}",
+						"description": "Expected: merchantIsSettled=true, merchantSettledAt is set. isSettled=false (party not yet settled)."
+					}
+				},
+				{
+					"name": "6.3b Try Edit Settled Merchant Card (expect 409)",
+					"request": {
+						"method": "PUT",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{token}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"id\": {{gammaCardId}},\n  \"cardName\": \"SBI SimplyCLICK\",\n  \"cardNumber\": \"7444555566667777\",\n  \"partyName\": \"Gamma Corp\",\n  \"bankName\": \"SBI\",\n  \"deduction\": 20000.00,\n  \"profit\": 400.00,\n  \"limitUsed\": true\n}"
+						},
+						"url": "{{baseUrl}}/api/CardInfo/{{gammaCardId}}",
+						"description": "Expected: 409 Conflict — Settled card info cannot be updated."
+					}
+				},
+				{
+					"name": "6.4 Re-Settle Merchant (expect 409)",
+					"request": {
+						"method": "PATCH",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/MerchantPayment/mark-paid?merchantName=City%20Electronics",
+						"description": "Expected: 409 Conflict — no pending amount."
+					}
+				},
+				{
+					"name": "6.5 PaymentInfo — Parties Still Pending",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/PaymentInfo",
+						"description": "Expected: Alpha pending=40000, Gamma pending=20000, Delta pending=30000 (unchanged — merchant settlement is independent)."
+					}
+				}
+			]
+		},
+		{
+			"name": "Phase 7 — Party Settlements",
+			"description": "Settle Alpha (business-paid), Gamma (business-paid), and Delta (direct-party).",
+			"item": [
+				{
+					"name": "7.1 Settle Alpha Party",
+					"request": {
+						"method": "PATCH",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/PaymentInfo/{{alphaPaymentInfoId}}/mark-paid",
+						"description": "Expected: 200 — Alpha paidAmount=40000, pendingAmount=0, paymentStatus=Paid."
+					}
+				},
+				{
+					"name": "7.2 Alpha Payment History",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/PaymentInfo/{{alphaPaymentInfoId}}/history",
+						"description": "Expected: 1 batch — swipeCount=2, amountPaid=40000."
+					}
+				},
+				{
+					"name": "7.3 Settle Gamma Party",
+					"request": {
+						"method": "PATCH",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/PaymentInfo/{{gammaPaymentInfoId}}/mark-paid",
+						"description": "Expected: 200 — Gamma paidAmount=20000, pendingAmount=0."
+					}
+				},
+				{
+					"name": "7.4 Delta — Mark Party Paid Directly",
+					"request": {
+						"method": "PATCH",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/CardInfo/{{deltaCardId}}/mark-party-paid-directly",
+						"description": "Expected: 200 — isSettled=true, settledAt=null. PaymentInfo Delta: paidAmount=30000, pendingAmount=0."
+					}
+				},
+				{
+					"name": "7.5 Delta Payment History (expect empty)",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/PaymentInfo/{{deltaPaymentInfoId}}/history",
+						"description": "Expected: Empty items — direct-party settlements don't create history batches."
+					}
+				},
+				{
+					"name": "7.6 Dashboard Checkpoint — All Parties Settled",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/Dashboard/summary",
+						"description": "Expected: totalPendingPartyPayment=0, totalYouOwe=0, netPosition=0."
+					}
+				},
+				{
+					"name": "7.7 Top Parties — No Card Parties Left",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/Dashboard/top-parties?limit=5",
+						"description": "Expected: Empty (no pending card parties or stock suppliers)."
+					}
+				},
+				{
+					"name": "7.8 Try Delete Settled Alpha Card (expect 409)",
+					"request": {
+						"method": "DELETE",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/CardInfo/{{alphaCard1Id}}",
+						"description": "Expected: 409 Conflict — Settled card info cannot be deleted."
+					}
+				}
+			]
+		},
+		{
+			"name": "Phase 8 — Reopen Paid Party",
+			"description": "Adding a new swipe for a settled party reopens it as Pending.",
+			"item": [
+				{
+					"name": "8.1 Alpha New Swipe — Reopens Pending",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var json = pm.response.json();",
+									"if (json.resultObject && json.resultObject.id) {",
+									"    pm.collectionVariables.set('alphaReopenCardId', json.resultObject.id);",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{token}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"cardName\": \"HDFC Infinia\",\n  \"cardNumber\": \"9666777788889999\",\n  \"partyName\": \"Alpha Enterprises\",\n  \"bankName\": \"HDFC\",\n  \"swipeAmount\": 25000.00,\n  \"deduction\": 5000.00,\n  \"profit\": 100.00,\n  \"date\": \"2026-12-23T09:00:00\",\n  \"limitUsed\": true,\n  \"swipePerson\": \"Amit\",\n  \"remarks\": \"New swipe after settlement — reopens party\"\n}"
+						},
+						"url": "{{baseUrl}}/api/CardInfo",
+						"description": "Expected: 201 — Alpha PaymentInfo reopened: paidAmount=40000, pendingAmount=5000, paymentStatus=Pending."
+					}
+				},
+				{
+					"name": "8.2 Dashboard — Party Reopened",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/Dashboard/summary",
+						"description": "Expected: totalPendingPartyPayment=5000, totalSwipes=6."
+					}
+				}
+			]
+		},
+		{
+			"name": "Phase 9 — Stock Items & Stock Payments",
+			"description": "Create IN/OUT stock items, verify stock payment obligations, settle, reset, check history.",
+			"item": [
+				{
+					"name": "9.1 Stock IN — Supplier X (70000)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var json = pm.response.json();",
+									"if (json.resultObject && json.resultObject.id) {",
+									"    pm.collectionVariables.set('stockInId1', json.resultObject.id);",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{token}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"no\": \"STK-001\",\n  \"inOut\": \"IN\",\n  \"status\": \"Available\",\n  \"inDate\": \"2026-12-20T10:00:00\",\n  \"partyName\": \"Supplier X\",\n  \"model\": \"iPhone 16 Pro 256GB\",\n  \"colour\": \"Black\",\n  \"imei\": \"869900001112223\",\n  \"gstMrp\": 119900.00,\n  \"amount\": 70000.00,\n  \"payment\": \"Bank\",\n  \"remarks\": \"Purchased from supplier\"\n}"
+						},
+						"url": "{{baseUrl}}/api/StockItem",
+						"description": "Expected: 201 — StockPaymentInfo Payable created, pendingStockPayable=70000."
+					}
+				},
+				{
+					"name": "9.2 Stock OUT — Customer Y (85000)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var json = pm.response.json();",
+									"if (json.resultObject && json.resultObject.id) {",
+									"    pm.collectionVariables.set('stockOutId1', json.resultObject.id);",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{token}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"no\": \"STK-002\",\n  \"inOut\": \"OUT\",\n  \"status\": \"Sold\",\n  \"outDate\": \"2026-12-21T10:00:00\",\n  \"partyName\": \"Supplier X\",\n  \"soldTo\": \"Customer Y\",\n  \"model\": \"iPhone 16 Pro 256GB\",\n  \"colour\": \"Black\",\n  \"imei\": \"869900001112224\",\n  \"gstMrp\": 119900.00,\n  \"amount\": 85000.00,\n  \"payment\": \"UPI\",\n  \"remarks\": \"Sold to customer\"\n}"
+						},
+						"url": "{{baseUrl}}/api/StockItem",
+						"description": "Expected: 201 — StockPaymentInfo Receivable created, pendingStockReceivable=85000."
+					}
+				},
+				{
+					"name": "9.3 Stock IN — Supplier X (30000)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var json = pm.response.json();",
+									"if (json.resultObject && json.resultObject.id) {",
+									"    pm.collectionVariables.set('stockInId2', json.resultObject.id);",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{token}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"no\": \"STK-003\",\n  \"inOut\": \"IN\",\n  \"status\": \"Available\",\n  \"inDate\": \"2026-12-22T10:00:00\",\n  \"partyName\": \"Supplier X\",\n  \"model\": \"Galaxy S25 Ultra\",\n  \"colour\": \"White\",\n  \"imei\": \"869900001112225\",\n  \"gstMrp\": 89999.00,\n  \"amount\": 30000.00,\n  \"payment\": \"Cash\",\n  \"remarks\": \"Second purchase from supplier\"\n}"
+						},
+						"url": "{{baseUrl}}/api/StockItem",
+						"description": "Expected: 201 — pendingStockPayable=100000."
+					}
+				},
+				{
+					"name": "9.4 Dashboard Checkpoint — Stock Added",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/Dashboard/summary",
+						"description": "Expected: totalStockItems=3, availableStockCount=2, availableStockValue=100000, pendingStockPayable=100000, pendingStockReceivable=85000, totalOwedToYou=85000, totalYouOwe=105000."
+					}
+				},
+				{
+					"name": "9.5 Stock Payment Summary by Party",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/StockPaymentInfo/summary/parties",
+						"description": "Expected: Supplier X — 2 Payable items, 100000 outstanding. Customer Y — 1 Receivable item, 85000 outstanding."
+					}
+				},
+				{
+					"name": "9.6a Get StockPayment for STK-001",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var json = pm.response.json();",
+									"if (json.resultObject && json.resultObject.items && json.resultObject.items.length > 0) {",
+									"    pm.collectionVariables.set('stockPaymentId1', json.resultObject.items[0].id);",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/StockPaymentInfo/stock/{{stockInId1}}",
+						"description": "Expected: Payable, Pending, outstandingAmount=70000. Save id as stockPaymentId1."
+					}
+				},
+				{
+					"name": "9.6b Settle Stock Payment 1",
+					"request": {
+						"method": "PATCH",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{token}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"amount\": 70000.00,\n  \"transactionDate\": \"2026-12-23T10:00:00Z\",\n  \"paymentMethod\": \"Bank Transfer\",\n  \"referenceNo\": \"PAY-STK-001\",\n  \"remarks\": \"Supplier paid in full\"\n}"
+						},
+						"url": "{{baseUrl}}/api/StockPaymentInfo/{{stockPaymentId1}}/settle",
+						"description": "Expected: 200 — Status=Completed."
+					}
+				},
+				{
+					"name": "9.7 Dashboard — After Stock Settlement",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/Dashboard/summary",
+						"description": "Expected: pendingStockPayable=30000, totalYouOwe=35000."
+					}
+				},
+				{
+					"name": "9.8 Reset Stock Payment 1",
+					"request": {
+						"method": "PATCH",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{token}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"reason\": \"Payment bounced — reverting to pending\"\n}"
+						},
+						"url": "{{baseUrl}}/api/StockPaymentInfo/{{stockPaymentId1}}/reset",
+						"description": "Expected: 200 — Back to Pending, pendingStockPayable=100000."
+					}
+				},
+				{
+					"name": "9.9 Stock Payment History",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/StockPaymentInfo/{{stockPaymentId1}}/history",
+						"description": "Expected: 2 events — Settlement + Reset."
+					}
+				}
+			]
+		},
+		{
+			"name": "Phase 10 — Excel Import/Export",
+			"description": "Test Excel template downloads, import with valid/invalid data, export, and archive.",
+			"item": [
+				{
+					"name": "10.1 CardInfo Import Template",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/CardInfo/import-template",
+						"description": "Expected: 200 — Downloads CardSwipe_Import_Template.xlsx with merchant columns."
+					}
+				},
+				{
+					"name": "10.2 CardInfo Export",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/CardInfo/export",
+						"description": "Expected: 200 — Downloads .xlsx with all current CardInfo rows including merchant fields."
+					}
+				},
+				{
+					"name": "10.3 StockItem Import Template",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/StockItem/import-template",
+						"description": "Expected: 200 — Downloads StockItems_Import_Template.xlsx."
+					}
+				},
+				{
+					"name": "10.4 StockItem Export",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/StockItem/export",
+						"description": "Expected: 200 — Downloads .xlsx with all stock rows including payment status."
+					}
+				},
+				{
+					"name": "10.5 Excel Import Archive List",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/ExcelImports",
+						"description": "Expected: 200 — List of previously imported files (may be empty if no imports done yet via Postman; file upload requires multipart which is easier done in Postman UI)."
+					}
+				}
+			]
+		},
+		{
+			"name": "Phase 11 — Date Filters",
+			"description": "Test date filtering across endpoints: custom range, presets, invalid inputs.",
+			"item": [
+				{
+					"name": "11.1 CardInfo — Custom Date Range",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/CardInfo?fromDate=2026-12-21&toDate=2026-12-22",
+						"description": "Expected: Only cards dated between Dec 21 and Dec 22."
+					}
+				},
+				{
+					"name": "11.2 CardInfo — Today Preset (IST)",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/CardInfo?datePreset=today&tzOffsetMinutes=330",
+						"description": "Expected: Only today's cards (IST timezone)."
+					}
+				},
+				{
+					"name": "11.3 BankTransaction — This Month",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/BankTransaction?datePreset=thisMonth",
+						"description": "Expected: Current month transactions."
+					}
+				},
+				{
+					"name": "11.4 CardInfo — Future Date (empty)",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/CardInfo?fromDate=2099-01-01",
+						"description": "Expected: Empty results."
+					}
+				},
+				{
+					"name": "11.5 CardInfo — Invalid Date (expect 400)",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/CardInfo?fromDate=bad-date",
+						"description": "Expected: 400 — invalid date format."
+					}
+				},
+				{
+					"name": "11.6 CardInfo — fromDate > toDate (expect 400)",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/CardInfo?fromDate=2026-12-31&toDate=2026-01-01",
+						"description": "Expected: 400 — fromDate > toDate."
+					}
+				},
+				{
+					"name": "11.7 CardInfo Export — With Date Filter",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/CardInfo/export?datePreset=thisMonth",
+						"description": "Expected: Exported Excel respects date filter."
+					}
+				},
+				{
+					"name": "11.8 StockItem — Effective Date Field",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/StockItem?fromDate=2026-12-20&toDate=2026-12-22&dateField=effective",
+						"description": "Expected: Stock items using effective date (IN→inDate, OUT→outDate)."
+					}
+				}
+			]
+		},
+		{
+			"name": "Phase 12 — Merchant Validation Edge Cases",
+			"description": "Test all merchant-related validation rules.",
+			"item": [
+				{
+					"name": "12.1 Merchant + Route but NO Commission (expect 400)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{token}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"cardName\": \"Test Card\",\n  \"cardNumber\": \"TEST-VAL-001\",\n  \"partyName\": \"Validation Party\",\n  \"bankName\": \"HDFC\",\n  \"deduction\": 1000.00,\n  \"limitUsed\": true,\n  \"merchant\": \"Test Merchant\",\n  \"merchantPaymentRoute\": \"MerchantPaysBusiness\"\n}"
+						},
+						"url": "{{baseUrl}}/api/CardInfo",
+						"description": "Expected: 400 — MerchantCommissionAmount is required."
+					}
+				},
+				{
+					"name": "12.2 Merchant + Commission but NO Route (expect 400)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{token}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"cardName\": \"Test Card\",\n  \"cardNumber\": \"TEST-VAL-002\",\n  \"partyName\": \"Validation Party\",\n  \"bankName\": \"HDFC\",\n  \"deduction\": 1000.00,\n  \"limitUsed\": true,\n  \"merchant\": \"Test Merchant\",\n  \"merchantCommissionAmount\": 50.00\n}"
+						},
+						"url": "{{baseUrl}}/api/CardInfo",
+						"description": "Expected: 400 — MerchantPaymentRoute is required."
+					}
+				},
+				{
+					"name": "12.3 Route but NO Merchant Name (expect 400)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{token}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"cardName\": \"Test Card\",\n  \"cardNumber\": \"TEST-VAL-003\",\n  \"partyName\": \"Validation Party\",\n  \"bankName\": \"HDFC\",\n  \"deduction\": 1000.00,\n  \"limitUsed\": true,\n  \"merchantPaymentRoute\": \"MerchantPaysBusiness\",\n  \"merchantCommissionAmount\": 50.00\n}"
+						},
+						"url": "{{baseUrl}}/api/CardInfo",
+						"description": "Expected: 400 — Merchant name is required."
+					}
+				},
+				{
+					"name": "12.4 Unknown Route (expect 400)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{token}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"cardName\": \"Test Card\",\n  \"cardNumber\": \"TEST-VAL-004\",\n  \"partyName\": \"Validation Party\",\n  \"bankName\": \"HDFC\",\n  \"deduction\": 1000.00,\n  \"limitUsed\": true,\n  \"merchant\": \"Test Merchant\",\n  \"merchantPaymentRoute\": \"UnknownRoute\",\n  \"merchantCommissionAmount\": 50.00\n}"
+						},
+						"url": "{{baseUrl}}/api/CardInfo",
+						"description": "Expected: 400 — Invalid MerchantPaymentRoute."
+					}
+				},
+				{
+					"name": "12.5 Merchant Fields + limitUsed=false (expect 400)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{token}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"cardName\": \"Test Card\",\n  \"cardNumber\": \"TEST-VAL-005\",\n  \"partyName\": \"Validation Party\",\n  \"bankName\": \"HDFC\",\n  \"deduction\": 1000.00,\n  \"limitUsed\": false,\n  \"merchant\": \"Test Merchant\",\n  \"merchantPaymentRoute\": \"MerchantPaysBusiness\",\n  \"merchantCommissionAmount\": 50.00\n}"
+						},
+						"url": "{{baseUrl}}/api/CardInfo",
+						"description": "Expected: 400 — Merchant-account swipes require LimitUsed=true."
+					}
+				},
+				{
+					"name": "12.6 Merchant Fields + NO Deduction (expect 400)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{token}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"cardName\": \"Test Card\",\n  \"cardNumber\": \"TEST-VAL-006\",\n  \"partyName\": \"Validation Party\",\n  \"bankName\": \"HDFC\",\n  \"limitUsed\": true,\n  \"merchant\": \"Test Merchant\",\n  \"merchantPaymentRoute\": \"MerchantPaysBusiness\",\n  \"merchantCommissionAmount\": 50.00\n}"
+						},
+						"url": "{{baseUrl}}/api/CardInfo",
+						"description": "Expected: 400 — Merchant-account swipes require a Deduction amount."
+					}
+				},
+				{
+					"name": "12.7 Legacy Merchant Only (200 — excluded from summaries)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{token}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"cardName\": \"Legacy Card\",\n  \"cardNumber\": \"TEST-LEGACY-001\",\n  \"partyName\": \"Legacy Party\",\n  \"bankName\": \"HDFC\",\n  \"deduction\": 5000.00,\n  \"profit\": 100.00,\n  \"limitUsed\": false,\n  \"merchant\": \"Legacy Merchant\"\n}"
+						},
+						"url": "{{baseUrl}}/api/CardInfo",
+						"description": "Expected: 201 — Card created but excluded from MerchantPayment/summary."
+					}
+				},
+				{
+					"name": "12.7b Verify Legacy Not in Merchant Summary",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/MerchantPayment/summary",
+						"description": "Expected: Only 'City Electronics' appears. 'Legacy Merchant' is NOT listed."
+					}
+				},
+				{
+					"name": "12.8 Deduction > SwipeAmount (expect 400)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{token}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"cardName\": \"Test Card\",\n  \"cardNumber\": \"TEST-VAL-008\",\n  \"partyName\": \"Validation Party\",\n  \"bankName\": \"HDFC\",\n  \"swipeAmount\": 5000.00,\n  \"deduction\": 10000.00,\n  \"limitUsed\": true\n}"
+						},
+						"url": "{{baseUrl}}/api/CardInfo",
+						"description": "Expected: 400 — Deduction cannot exceed SwipeAmount."
+					}
+				}
+			]
+		},
+		{
+			"name": "Phase 13 — Role-Based Access",
+			"description": "Test that User role cannot access admin-only endpoints, and unauthenticated requests get 401.\n\nPREREQUISITE: Create a User-role account first and save its token as 'userToken'.",
+			"item": [
+				{
+					"name": "13.0a Create User Account",
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{token}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"username\": \"testuser\",\n  \"password\": \"TestUser@123\",\n  \"phoneNumber\": \"9876543210\",\n  \"fullName\": \"Test User\",\n  \"nickName\": \"TU\",\n  \"role\": \"User\"\n}"
+						},
+						"url": "{{baseUrl}}/api/Users",
+						"description": "Expected: 201 — Create a regular User account."
+					}
+				},
+				{
+					"name": "13.0b Login as User",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var json = pm.response.json();",
+									"if (json.accessToken) {",
+									"    pm.collectionVariables.set('userToken', json.accessToken);",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"username\": \"testuser\",\n  \"password\": \"TestUser@123\"\n}"
+						},
+						"url": "{{baseUrl}}/api/Auth/login",
+						"description": "Expected: 200 — Save accessToken as userToken."
+					}
+				},
+				{
+					"name": "13.1 User — Read CardInfo (200)",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{userToken}}" }],
+						"url": "{{baseUrl}}/api/CardInfo",
+						"description": "Expected: 200 — Users can read card info."
+					}
+				},
+				{
+					"name": "13.2 User — Dashboard (expect 403)",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{userToken}}" }],
+						"url": "{{baseUrl}}/api/Dashboard/summary",
+						"description": "Expected: 403 Forbidden."
+					}
+				},
+				{
+					"name": "13.3 User — Party Mark-Paid (expect 403)",
+					"request": {
+						"method": "PATCH",
+						"header": [{ "key": "Authorization", "value": "Bearer {{userToken}}" }],
+						"url": "{{baseUrl}}/api/PaymentInfo/{{alphaPaymentInfoId}}/mark-paid",
+						"description": "Expected: 403 Forbidden."
+					}
+				},
+				{
+					"name": "13.4 User — Merchant Mark-Paid (expect 403)",
+					"request": {
+						"method": "PATCH",
+						"header": [{ "key": "Authorization", "value": "Bearer {{userToken}}" }],
+						"url": "{{baseUrl}}/api/MerchantPayment/mark-paid?merchantName=City%20Electronics",
+						"description": "Expected: 403 Forbidden."
+					}
+				},
+				{
+					"name": "13.5 User — Mark Party Paid Directly (expect 403)",
+					"request": {
+						"method": "PATCH",
+						"header": [{ "key": "Authorization", "value": "Bearer {{userToken}}" }],
+						"url": "{{baseUrl}}/api/CardInfo/{{deltaCardId}}/mark-party-paid-directly",
+						"description": "Expected: 403 Forbidden."
+					}
+				},
+				{
+					"name": "13.6 User — Manage Users (expect 403)",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{userToken}}" }],
+						"url": "{{baseUrl}}/api/Users",
+						"description": "Expected: 403 Forbidden."
+					}
+				},
+				{
+					"name": "13.7 Unauthenticated — CardInfo (expect 401)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": "{{baseUrl}}/api/CardInfo",
+						"description": "Expected: 401 Unauthorized — no Bearer token."
+					}
+				}
+			]
+		},
+		{
+			"name": "Phase 14 — Final Dashboard Verification",
+			"description": "Final comprehensive dashboard check after all operations.\n\nExpected formula:\ntotalBankBalance = sum of active bank account balances\ntotalAvailableCash = cash OPENING + IN - OUT\ntotalCapital = totalBankBalance + totalAvailableCash\ntotalSwipes = count of ALL CardInfo rows\ntotalPartyProfit = sum of ALL CardInfo profit\ntotalPendingPartyPayment = sum of PaymentInfo pending amounts\ntotalOwedToYou = pendingStockReceivable\ntotalYouOwe = pendingStockPayable + totalPendingPartyPayment\nnetPosition = totalOwedToYou - totalYouOwe",
+			"item": [
+				{
+					"name": "14.1 Final Dashboard Summary",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/Dashboard/summary",
+						"description": "Verify ALL fields against the formula above. After Phase 12 added a legacy card: totalSwipes=7, totalPartyProfit=2100. Alpha reopened: totalPendingPartyPayment=5000. Stock reset: pendingStockPayable=100000, pendingStockReceivable=85000. totalYouOwe=105000, totalOwedToYou=85000, netPosition=-20000."
+					}
+				},
+				{
+					"name": "14.2 Final Monthly Flow",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/Dashboard/monthly-flow?months=12",
+						"description": "Expected: 12 months, current month bankIn=5000, bankOut=2000, cashIn=3000, cashOut=1500."
+					}
+				},
+				{
+					"name": "14.3 Final Daily Swipes",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/Dashboard/swipes-daily?days=30",
+						"description": "Expected: 30 days with swipe data on the test dates."
+					}
+				},
+				{
+					"name": "14.4 Final Top Parties",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/Dashboard/top-parties?limit=10",
+						"description": "Expected: Alpha Enterprises (pending=5000, CardParty) + Supplier X (pending=100000, Supplier). Supplier X should be first (highest pending)."
+					}
+				},
+				{
+					"name": "14.5 Final Party Analytics",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/PaymentInfo/analytics?topCount=10&sortBy=totalProfit&sortDir=desc",
+						"description": "Expected: All parties ranked by profit. overview.totalParties includes all parties with any swipes."
+					}
+				},
+				{
+					"name": "14.6 Final Merchant Summary",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+						"url": "{{baseUrl}}/api/MerchantPayment/summary",
+						"description": "Expected: City Electronics — paidAmount=20250, pendingAmount=0, paymentStatus=Paid."
+					}
+				}
+			]
+		}
+	]
+}

@@ -158,17 +158,21 @@ namespace CardApplicationAPI.Services.Implementations
             return FactoryResponse<PartyAnalyticsResponse>.CreateSuccess(result, "Party analytics retrieved successfully.");
         }
 
-        public async Task<InternalActionResult<PaymentInfo>> MarkPaidAsync(int id, int paidByUserId, string paidByUsername)
+        public async Task<InternalActionResult<PaymentInfo>> MarkPaidAsync(
+            int id,
+            int paidByUserId,
+            string paidByUsername,
+            CancellationToken cancellationToken = default)
         {
             if (id <= 0 || paidByUserId <= 0 || string.IsNullOrWhiteSpace(paidByUsername))
                 return FactoryResponse<PaymentInfo>.CreateFail("Payment summary or authenticated user is invalid.", ApplicationActionStatusCodes.ValidationFailed);
 
             try
             {
-                var result = await _repository.MarkPaidAsync(id, paidByUserId, paidByUsername);
+                var result = await _repository.MarkPaidAsync(id, paidByUserId, paidByUsername, cancellationToken);
                 if (result == null)
                     return FactoryResponse<PaymentInfo>.CreateFail("Payment summary not found.", ApplicationActionStatusCodes.NotFound);
-                return FactoryResponse<PaymentInfo>.CreateSuccess(result, "Party payment marked as paid successfully.");
+                return FactoryResponse<PaymentInfo>.CreateSuccess(result, "Business-paid party swipes marked as paid successfully.");
             }
             catch (InvalidOperationException ex)
             {

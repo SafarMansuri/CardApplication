@@ -116,5 +116,19 @@ namespace CardApplicationAPI.Controllers
             var result = await _service.DeleteAsync(id);
             return StatusCode((int)result.StatusCode, result);
         }
+
+        /// <summary>Marks one full direct-to-party merchant swipe as paid by the party.</summary>
+        [ProducesResponseType(typeof(InternalActionResult<CardInfo?>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(InternalActionResult<CardInfo?>), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(InternalActionResult<CardInfo?>), StatusCodes.Status409Conflict)]
+        [HttpPatch("{id:int}/mark-party-paid-directly")]
+        [Authorize(Roles = "Admin,Master")]
+        public async Task<ActionResult<InternalActionResult<CardInfo?>>> MarkPartyPaidDirectly(
+            int id,
+            CancellationToken cancellationToken)
+        {
+            var result = await _service.MarkPartyPaidDirectlyAsync(id, cancellationToken);
+            return StatusCode((int)result.StatusCode, result);
+        }
     }
 }

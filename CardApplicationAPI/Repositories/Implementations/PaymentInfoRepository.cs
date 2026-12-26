@@ -416,18 +416,25 @@ namespace CardApplicationAPI.Repositories.Implementations
             };
         }
 
-        public async Task<PaymentInfo?> MarkPaidAsync(int id, int paidByUserId, string paidByUsername)
+        public async Task<PaymentInfo?> MarkPaidAsync(
+            int id,
+            int paidByUserId,
+            string paidByUsername,
+            CancellationToken cancellationToken = default)
         {
-            await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
-            var summary = await _context.PaymentInfo.FirstOrDefaultAsync(x => x.Id == id);
+            await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+            var summary = await _context.PaymentInfo.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
             if (summary == null)
                 return null;
 
             var pendingEntries = await _context.CardInfo
-                .Where(x => x.PartyName == summary.PartyName && x.limitUsed && !x.IsSettled)
-                .ToListAsync();
+                .Where(x => x.PartyName == summary.PartyName &&
+                    x.limitUsed &&
+                    !x.IsSettled &&
+                    (x.MerchantPaymentRoute == null || x.MerchantPaymentRoute != MerchantPaymentRoutes.MerchantPaysPartyDirectly))
+                .ToListAsync(cancellationToken);
             if (pendingEntries.Count == 0)
-                throw new InvalidOperationException("This party has no pending amount to pay.");
+                throw new InvalidOperationException("This party has no business-paid pending amount to settle.");
 
             var paidAt = DateTime.UtcNow;
             foreach (var entry in pendingEntries)
@@ -437,20 +444,22 @@ namespace CardApplicationAPI.Repositories.Implementations
                 entry.Updatedat = paidAt;
             }
 
-            var totalAmount = await _context.CardInfo
+            var partyEntries = await _context.CardInfo
                 .Where(x => x.PartyName == summary.PartyName && x.limitUsed)
-                .SumAsync(x => x.Deduction ?? 0m);
+                .ToListAsync(cancellationToken);
+            var totalAmount = partyEntries.Sum(x => x.Deduction ?? 0m);
+            var pendingAmount = partyEntries.Where(x => !x.IsSettled).Sum(x => x.Deduction ?? 0m);
             summary.TotalAmount = totalAmount;
-            summary.PaidAmount = totalAmount;
-            summary.PendingAmount = 0m;
-            summary.PaymentStatus = "Paid";
+            summary.PaidAmount = totalAmount - pendingAmount;
+            summary.PendingAmount = pendingAmount;
+            summary.PaymentStatus = pendingAmount == 0m ? "Paid" : "Pending";
             summary.LastPaidAt = paidAt;
             summary.LastPaidByUserId = paidByUserId;
             summary.LastPaidByUsername = paidByUsername;
             summary.Updatedat = paidAt;
 
-            await _context.SaveChangesAsync();
-            await transaction.CommitAsync();
+            await _context.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
             return MapToModel(summary);
         }
 

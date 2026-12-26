@@ -18,6 +18,9 @@ namespace CardApplicationAPI.Data.Entities
             [Required, MaxLength(100)]
             public string CardNumber { get; set; } = string.Empty;
 
+            [Column(TypeName = "decimal(18,2)")]
+            public decimal? SwipeAmount { get; set; }
+
             [MaxLength(100)]
             public string? IMEI { get; set; }
         [Required, MaxLength(150)]
@@ -37,6 +40,16 @@ namespace CardApplicationAPI.Data.Entities
 
         [MaxLength(200)]
         public string? Merchant { get; set; }
+
+        [MaxLength(30)]
+        public string? MerchantPaymentRoute { get; set; }
+
+        [Column(TypeName = "decimal(18,2)")]
+        public decimal? MerchantCommissionAmount { get; set; }
+
+        public bool MerchantIsSettled { get; set; }
+
+        public DateTime? MerchantSettledAt { get; set; }
 
             public string? Remarks { get; set; }
 

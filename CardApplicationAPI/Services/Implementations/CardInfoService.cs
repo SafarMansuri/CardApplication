@@ -17,8 +17,9 @@ namespace CardApplicationAPI.Services.Implementations
 
         internal static readonly HashSet<string> AllowedSortFields = new(StringComparer.OrdinalIgnoreCase)
         {
-            "id", "date", "partyName", "cardName", "cardNumber", "bankName", "deduction",
+            "id", "date", "partyName", "cardName", "cardNumber", "bankName", "swipeAmount", "deduction",
             "profit", "pos", "model", "swipePerson", "merchant", "limitUsed",
+            "merchantPaymentRoute", "merchantCommissionAmount", "merchantIsSettled", "merchantSettledAt",
             "isSettled", "settledAt", "createdat", "updatedat"
         };
 
@@ -87,7 +88,7 @@ namespace CardApplicationAPI.Services.Implementations
             var existing = await _repository.GetByIdAsync(user.Id);
             if (existing == null)
                 return FactoryResponse<bool>.CreateFail("Card info not found.", ApplicationActionStatusCodes.NotFound);
-            if (existing.IsSettled)
+            if (existing.IsSettled || existing.MerchantIsSettled)
                 return FactoryResponse<bool>.CreateFail("Settled card info cannot be updated.", ApplicationActionStatusCodes.Conflict);
             try
             {
@@ -105,7 +106,7 @@ namespace CardApplicationAPI.Services.Implementations
             var existing = await _repository.GetByIdAsync(id);
             if (existing == null)
                 return FactoryResponse<bool>.CreateFail("Card info not found.", ApplicationActionStatusCodes.NotFound);
-            if (existing.IsSettled)
+            if (existing.IsSettled || existing.MerchantIsSettled)
                 return FactoryResponse<bool>.CreateFail("Settled card info cannot be deleted.", ApplicationActionStatusCodes.Conflict);
             try
             {
@@ -118,14 +119,53 @@ namespace CardApplicationAPI.Services.Implementations
             return FactoryResponse<bool>.CreateSuccess(true, "Card info deleted successfully.");
         }
 
+        public async Task<InternalActionResult<CardInfo?>> MarkPartyPaidDirectlyAsync(int id, CancellationToken cancellationToken = default)
+        {
+            if (id <= 0)
+                return FactoryResponse<CardInfo?>.CreateFail("Card info id is invalid.", ApplicationActionStatusCodes.ValidationFailed);
+
+            try
+            {
+                var result = await _repository.MarkPartyPaidDirectlyAsync(id, cancellationToken);
+                if (result == null)
+                    return FactoryResponse<CardInfo?>.CreateFail("Card info not found.", ApplicationActionStatusCodes.NotFound);
+
+                return FactoryResponse<CardInfo?>.CreateSuccess(result, "Direct party swipe marked as paid successfully.");
+            }
+            catch (InvalidOperationException ex)
+            {
+                return FactoryResponse<CardInfo?>.CreateFail(ex.Message, ApplicationActionStatusCodes.Conflict);
+            }
+        }
+
         private static string? Validate(CardInfo model)
         {
             if (string.IsNullOrWhiteSpace(model.CardName) || string.IsNullOrWhiteSpace(model.CardNumber) || string.IsNullOrWhiteSpace(model.PartyName))
                 return "CardName, CardNumber, and PartyName are required.";
             if (string.IsNullOrWhiteSpace(model.BankName) || model.BankName.Length > 50)
                 return "BankName is required and cannot exceed 50 characters.";
-            if (model.Deduction < 0 || model.Profit < 0)
-                return "Deduction and Profit cannot be negative.";
+            if (model.SwipeAmount < 0 || model.Deduction < 0 || model.Profit < 0)
+                return "SwipeAmount, Deduction, and Profit cannot be negative.";
+            if (model.MerchantCommissionAmount < 0)
+                return "MerchantCommissionAmount cannot be negative.";
+            if (model.SwipeAmount.HasValue && model.Deduction.HasValue && model.Deduction > model.SwipeAmount)
+                return "Deduction cannot exceed SwipeAmount (the card limit).";
+
+            var route = MerchantPaymentRoutes.Normalize(model.MerchantPaymentRoute);
+            if (!string.IsNullOrWhiteSpace(model.MerchantPaymentRoute) && route == null)
+                return $"MerchantPaymentRoute must be {MerchantPaymentRoutes.MerchantPaysBusiness} or {MerchantPaymentRoutes.MerchantPaysPartyDirectly}.";
+
+            var hasMerchantAccountFields = route != null || model.MerchantCommissionAmount.HasValue;
+            if (hasMerchantAccountFields)
+            {
+                if (string.IsNullOrWhiteSpace(model.Merchant) || route == null || !model.MerchantCommissionAmount.HasValue)
+                    return "Merchant, MerchantPaymentRoute, and MerchantCommissionAmount must all be provided for merchant-account swipes.";
+                if (!model.limitUsed || !model.Deduction.HasValue)
+                    return "Merchant-account swipes require LimitUsed=true and a Deduction amount.";
+            }
+
+            model.MerchantPaymentRoute = route;
+            model.Merchant = string.IsNullOrWhiteSpace(model.Merchant) ? null : model.Merchant.Trim();
             return null;
         }
     }

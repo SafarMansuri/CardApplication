@@ -34,6 +34,12 @@ public sealed class ExcelImportExportTests : ApiTestBase
             Assert.NotNull(wb.Worksheet("Instructions"));
             Assert.Equal("Date", sheet.Cell(1, 1).GetString());
             Assert.Equal("Party Name *", sheet.Cell(1, 2).GetString());
+            Assert.Equal("Swipe Amount", sheet.Cell(1, 7).GetString());
+            Assert.Equal(50000m, sheet.Cell(2, 7).GetValue<decimal>());
+            Assert.Equal("Merchant Payment Route", sheet.Cell(1, 14).GetString());
+            Assert.Equal("Merchant Commission Amount", sheet.Cell(1, 15).GetString());
+            Assert.Equal("MerchantPaysBusiness", sheet.Cell(2, 14).GetString());
+            Assert.Equal(50m, sheet.Cell(2, 15).GetValue<decimal>());
             Assert.True(sheet.Cell(1, 1).Style.Font.Bold);
             Assert.Equal(13, sheet.Cell(1, 1).Style.Font.FontSize);
             Assert.Equal(XLColor.FromHtml("#FFFF00").Color, sheet.Cell(1, 1).Style.Fill.BackgroundColor.Color);
@@ -58,8 +64,9 @@ public sealed class ExcelImportExportTests : ApiTestBase
     {
         using var userClient = await AsRole("User");
         var workbookBytes = BuildCardWorkbook(
-            new[] { "2026-11-22", "Excel Party A", "HDFC", "Regalia", "4111222233334444", "5000", "120", "Yes", "IMEI-1" },
-            new[] { "2026-11-22", "Excel Party A", "ICICI", "Coral", "5222333344445555", "3000", "80", "No", "IMEI-2" });
+            new[] { "2026-11-22", "Excel Party A", "HDFC", "Regalia", "4111222233334444", "5000", "15000", "120", "Yes", "IMEI-1",
+                "", "", "Excel Merchant", "MerchantPaysBusiness", "50" },
+            new[] { "2026-11-22", "Excel Party A", "ICICI", "Coral", "5222333344445555", "3000", "9000", "80", "No", "IMEI-2" });
 
         using var upload = await UploadAsync("/api/CardInfo/import", "Nov_Swipes.xlsx", workbookBytes, userClient);
         var bodyText = await upload.Content.ReadAsStringAsync();
@@ -72,6 +79,9 @@ public sealed class ExcelImportExportTests : ApiTestBase
         var paymentSummary = Assert.Single(Items(await Send(HttpMethod.Get, "/api/PaymentInfo?partyName=Excel%20Party%20A")))!;
         Assert.Equal(1, paymentSummary["swipeCount"]!.GetValue<int>());
         Assert.Equal(5000m, Money(paymentSummary, "pendingAmount"));
+        var merchantSummary = Assert.Single(Items(await Send(HttpMethod.Get, "/api/MerchantPayment/summary")))!;
+        Assert.Equal("Excel Merchant", merchantSummary["merchantName"]!.GetValue<string>());
+        Assert.Equal(5050m, Money(merchantSummary, "pendingAmount"));
 
         var history = Items(await Send(HttpMethod.Get, "/api/ExcelImports?module=CardInfo&search=Nov_Swipes", client: userClient));
         var entry = Assert.Single(history)!;
@@ -90,7 +100,11 @@ public sealed class ExcelImportExportTests : ApiTestBase
         Assert.Equal(2, exportSheet.LastRowUsed()!.RowNumber());
         Assert.Equal("Excel Party A", exportSheet.Cell(2, 2).GetString());
         Assert.Equal("4111222233334444", exportSheet.Cell(2, 5).GetString());
-        Assert.Equal("Yes", exportSheet.Cell(2, 8).GetString());
+        Assert.Equal(15000m, exportSheet.Cell(2, 7).GetValue<decimal>());
+        Assert.Equal("Yes", exportSheet.Cell(2, 9).GetString());
+        Assert.Equal("Excel Merchant", exportSheet.Cell(2, 13).GetString());
+        Assert.Equal("MerchantPaysBusiness", exportSheet.Cell(2, 14).GetString());
+        Assert.Equal(50m, exportSheet.Cell(2, 15).GetValue<decimal>());
     }
 
     [Fact]
@@ -129,13 +143,15 @@ public sealed class ExcelImportExportTests : ApiTestBase
     public async Task InvalidImport_RollsBackAllRowsAndArchivesNothing()
     {
         var invalidCards = BuildCardWorkbook(
-            new[] { "2026-11-22", "Valid Party", "HDFC", "Regalia", "4111", "100", "10", "Yes", "" },
-            new[] { "2026-11-22", "Broken Party", "", "Coral", "5222", "-50", "10", "Maybe", "" });
+            new[] { "2026-11-22", "Valid Party", "HDFC", "Regalia", "4111", "100", "50", "10", "Yes", "" },
+            new[] { "2026-11-22", "Broken Party", "", "Coral", "5222", "-50", "-25", "10", "Maybe", "" });
 
         using var cardResp = await UploadAsync("/api/CardInfo/import", "bad_cards.xlsx", invalidCards);
         Assert.Equal(HttpStatusCode.BadRequest, cardResp.StatusCode);
         var cardJson = JsonNode.Parse(await cardResp.Content.ReadAsStringAsync())!;
-        Assert.True(cardJson["resultObject"]!["errors"]!.AsArray().Count >= 3);
+        var cardErrors = cardJson["resultObject"]!["errors"]!.AsArray();
+        Assert.True(cardErrors.Count >= 3);
+        Assert.Contains(cardErrors, error => error?["column"]?.GetValue<string>() == "Swipe Amount");
 
         var invalidStock = BuildStockWorkbook(
             new[] { "STK-OK", "IN", "Available", "2026-11-22", "", "Supplier", "", "Model", "Red", "", "100", "500", "Cash", "" },
@@ -160,8 +176,8 @@ public sealed class ExcelImportExportTests : ApiTestBase
     public async Task ExportsAndImportHistory_SupportDateRangeAndPresetFilters()
     {
         var cardBytes = BuildCardWorkbook(
-            new[] { "2026-01-10", "Export Jan Party", "HDFC", "Regalia", "4111000011112222", "1000", "50", "Yes", "" },
-            new[] { "2026-03-20", "Export Mar Party", "ICICI", "Coral", "5222000033334444", "2000", "80", "Yes", "" });
+            new[] { "2026-01-10", "Export Jan Party", "HDFC", "Regalia", "4111000011112222", "1000", "5000", "50", "Yes", "" },
+            new[] { "2026-03-20", "Export Mar Party", "ICICI", "Coral", "5222000033334444", "2000", "8000", "80", "Yes", "" });
         using var cardUpload = await UploadAsync("/api/CardInfo/import", "DateFilter_Cards.xlsx", cardBytes);
         Assert.Equal(HttpStatusCode.OK, cardUpload.StatusCode);
 
@@ -208,7 +224,13 @@ public sealed class ExcelImportExportTests : ApiTestBase
     {
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add("CardSwipes");
-        string[] headers = ["Date", "Party Name *", "Bank Name *", "Card Name *", "Card Number *", "Deduction", "Profit", "Limit Used *", "IMEI"];
+        string[] headers =
+        [
+            "Date", "Party Name *", "Bank Name *", "Card Name *", "Card Number *",
+            "Deduction", "Swipe Amount", "Profit", "Limit Used *", "IMEI", "Model", "POS",
+            "Merchant", "Merchant Payment Route", "Merchant Commission Amount",
+            "Swipe Person", "Remarks", "Additional Info"
+        ];
         for (var i = 0; i < headers.Length; i++) ws.Cell(1, i + 1).Value = headers[i];
         for (var r = 0; r < rows.Length; r++)
             for (var c = 0; c < rows[r].Length; c++)

@@ -80,12 +80,14 @@ namespace CardApplicationAPI.Controllers
 
         [HttpPatch("{id}/mark-paid")]
         [Authorize(Roles = "Admin,Master")]
-        public async Task<ActionResult<InternalActionResult<PaymentInfo>>> MarkPaid(int id)
+        public async Task<ActionResult<InternalActionResult<PaymentInfo>>> MarkPaid(
+            int id,
+            CancellationToken cancellationToken)
         {
             if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
                 return Unauthorized(FactoryResponse<PaymentInfo>.CreateFail("Authenticated user is invalid.", ApplicationActionStatusCodes.Unauthorized));
 
-            var result = await _service.MarkPaidAsync(id, userId, User.Identity?.Name ?? string.Empty);
+            var result = await _service.MarkPaidAsync(id, userId, User.Identity?.Name ?? string.Empty, cancellationToken);
             return StatusCode((int)result.StatusCode, result);
         }
     }

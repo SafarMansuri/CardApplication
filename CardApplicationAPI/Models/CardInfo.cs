@@ -13,6 +13,9 @@ namespace CardApplicationAPI.Models
         [Required, StringLength(100)]
         public string CardNumber { get; set; } = string.Empty;
 
+        [Range(0, double.MaxValue)]
+        public decimal? SwipeAmount { get; set; }
+
         [MaxLength(100)]
         public string? IMEI { get; set; }
 
@@ -33,6 +36,16 @@ namespace CardApplicationAPI.Models
 
         [MaxLength(200)]
         public string? Merchant { get; set; }
+
+        [MaxLength(30)]
+        public string? MerchantPaymentRoute { get; set; }
+
+        [Range(0, double.MaxValue)]
+        public decimal? MerchantCommissionAmount { get; set; }
+
+        public bool MerchantIsSettled { get; set; }
+
+        public DateTime? MerchantSettledAt { get; set; }
 
         public string? Remarks { get; set; }
 

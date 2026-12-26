@@ -17,5 +17,6 @@ namespace CardApplicationAPI.Services.Interfaces
         Task<InternalActionResult<CardInfo>> AddAsync(CardInfo user);
         Task<InternalActionResult<bool>> UpdateAsync(CardInfo user);
         Task<InternalActionResult<bool>> DeleteAsync(int id);
+        Task<InternalActionResult<CardInfo?>> MarkPartyPaidDirectlyAsync(int id, CancellationToken cancellationToken = default);
     }
 }

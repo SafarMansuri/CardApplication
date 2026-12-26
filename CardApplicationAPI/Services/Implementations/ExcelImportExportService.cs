@@ -18,8 +18,9 @@ namespace CardApplicationAPI.Services.Implementations
         private static readonly string[] CardHeaders =
         [
             "Date", "Party Name *", "Bank Name *", "Card Name *", "Card Number *",
-            "Deduction", "Profit", "Limit Used *", "IMEI", "Model",
-            "POS", "Merchant", "Swipe Person", "Remarks", "Additional Info"
+            "Deduction", "Swipe Amount", "Profit", "Limit Used *", "IMEI", "Model",
+            "POS", "Merchant", "Merchant Payment Route", "Merchant Commission Amount",
+            "Swipe Person", "Remarks", "Additional Info"
         ];
 
         private static readonly string[] StockHeaders =
@@ -31,8 +32,9 @@ namespace CardApplicationAPI.Services.Implementations
 
         private static readonly HashSet<string> CardSortFields = new(StringComparer.OrdinalIgnoreCase)
         {
-            "id", "date", "partyName", "cardName", "cardNumber", "bankName", "deduction",
-            "profit", "limitUsed", "isSettled"
+            "id", "date", "partyName", "cardName", "cardNumber", "bankName", "swipeAmount", "deduction",
+            "profit", "limitUsed", "isSettled", "merchant", "merchantPaymentRoute",
+            "merchantCommissionAmount", "merchantIsSettled", "merchantSettledAt"
         };
 
         private static readonly HashSet<string> StockSortFields = new(StringComparer.OrdinalIgnoreCase)
@@ -58,28 +60,29 @@ namespace CardApplicationAPI.Services.Implementations
         {
             using var workbook = new XLWorkbook();
             var sheet = workbook.Worksheets.Add("CardSwipes");
-            var widths = new double[] { 15, 24, 18, 22, 24, 16, 15, 17, 22, 20, 14, 22, 18, 34, 28 };
-            ApplyColumnSetup(sheet, widths, textCols: [5, 9], dateCols: [1], moneyCols: [6, 7]);
+            var widths = new double[] { 15, 24, 18, 22, 24, 16, 16, 15, 17, 22, 20, 14, 22, 30, 20, 18, 34, 28 };
+            ApplyColumnSetup(sheet, widths, textCols: [5, 10], dateCols: [1], moneyCols: [6, 7, 8]);
             WriteStyledHeaders(sheet, CardHeaders);
 
             WriteCardRow(sheet, 2, new CardInfo
             {
                 Date = new DateTime(2026, 11, 22), PartyName = "Ramesh Enterprises", BankName = "HDFC",
-                CardName = "HDFC Regalia", CardNumber = "4111222233334444", Deduction = 25000m, Profit = 450m,
+                CardName = "HDFC Regalia", CardNumber = "4111222233334444", Deduction = 25000m, SwipeAmount = 50000m, Profit = 450m,
                 limitUsed = true, IMEI = "359000112233445", Model = "iPhone 16 Pro", POS = "POS-01",
-                Merchant = "City Electronics", SwipePerson = "Amit",
+                Merchant = "City Electronics", MerchantPaymentRoute = MerchantPaymentRoutes.MerchantPaysBusiness,
+                MerchantCommissionAmount = 50m, SwipePerson = "Amit",
                 Remarks = "Party limit swipe - creates pending payment", AdditionalInfo = "Sample row 1 - delete before import"
             });
             WriteCardRow(sheet, 3, new CardInfo
             {
                 Date = new DateTime(2026, 11, 22), PartyName = "Walk-in Customer", BankName = "ICICI",
-                CardName = "ICICI Coral", CardNumber = "5222333344445555", Deduction = 12000m, Profit = 200m,
+                CardName = "ICICI Coral", CardNumber = "5222333344445555", Deduction = 12000m, SwipeAmount = 30000m, Profit = 200m,
                 limitUsed = false, Model = "Galaxy S25", POS = "POS-02",
                 Merchant = "City Electronics", SwipePerson = "Priya",
                 Remarks = "No party payment required (Limit Used = No)", AdditionalInfo = "Sample row 2 - delete before import"
             });
 
-            var dv = sheet.Range("H2:H1000").CreateDataValidation();
+            var dv = sheet.Range("I2:I1000").CreateDataValidation();
             dv.List("\"Yes,No\"", true);
             dv.IgnoreBlanks = true;
             dv.InputTitle = "Limit Used";
@@ -93,9 +96,13 @@ namespace CardApplicationAPI.Services.Implementations
                 ["Card Name *", "Required", "Text (max 100)", "Card variant/name, e.g. HDFC Regalia."],
                 ["Card Number *", "Required", "Text (max 100)", "Formatted as Text (@) so Excel preserves all digits."],
                 ["Deduction", "Optional", "Decimal >= 0", "Swipe deduction amount."],
+                ["Swipe Amount", "Optional", "Decimal >= 0", "Card credit limit. Deduction cannot exceed it when both are provided; it does not affect payment calculations."],
                 ["Profit", "Optional", "Decimal >= 0", "Profit earned on swipe."],
                 ["Limit Used *", "Required", "Yes / No", "Yes = creates/updates PaymentInfo; No = excluded from PaymentInfo."],
-                ["IMEI / Model / POS / Merchant / Swipe Person / Remarks / Additional Info", "Optional", "Text", "Optional descriptive fields."]
+                ["Merchant", "Optional", "Text (max 200)", "Required together with Merchant Payment Route and Merchant Commission Amount for merchant accounting."],
+                ["Merchant Payment Route", "Optional", "MerchantPaysBusiness / MerchantPaysPartyDirectly", "MerchantPaysBusiness: merchant pays the business, which pays the party. MerchantPaysPartyDirectly: merchant pays the party; only commission is due to the business."],
+                ["Merchant Commission Amount", "Optional", "Decimal >= 0", "Per-swipe commission charged on top. Required with Merchant and Merchant Payment Route for merchant accounting."],
+                ["IMEI / Model / POS / Swipe Person / Remarks / Additional Info", "Optional", "Text", "Optional descriptive fields."]
             ]);
 
             return new ExcelDownloadFile("CardSwipe_Import_Template.xlsx", ExcelContentType, SaveWorkbook(workbook));
@@ -210,6 +217,7 @@ namespace CardApplicationAPI.Services.Implementations
                     var model = GetText(sheet, r, headerMap, "model");
                     var pos = GetText(sheet, r, headerMap, "pos");
                     var merchant = GetText(sheet, r, headerMap, "merchant");
+                    var merchantRouteRaw = GetText(sheet, r, headerMap, "merchantpaymentroute");
                     var swipePerson = GetText(sheet, r, headerMap, "swipeperson");
                     var remarks = GetText(sheet, r, headerMap, "remarks");
                     var additionalInfo = GetText(sheet, r, headerMap, "additionalinfo");
@@ -247,10 +255,39 @@ namespace CardApplicationAPI.Services.Implementations
                     else if (deduction < 0m)
                         errors.Add(new ExcelImportRowError(r, "Deduction", "Deduction cannot be negative."));
 
+                    if (!TryGetOptionalDecimal(sheet, r, headerMap, "swipeamount", out var swipeAmount, out var swipeAmountErr))
+                        errors.Add(new ExcelImportRowError(r, "Swipe Amount", swipeAmountErr!));
+                    else if (swipeAmount < 0m)
+                        errors.Add(new ExcelImportRowError(r, "Swipe Amount", "Swipe Amount cannot be negative."));
+
                     if (!TryGetOptionalDecimal(sheet, r, headerMap, "profit", out var profit, out var profErr))
                         errors.Add(new ExcelImportRowError(r, "Profit", profErr!));
                     else if (profit < 0m)
                         errors.Add(new ExcelImportRowError(r, "Profit", "Profit cannot be negative."));
+
+                    if (!TryGetOptionalDecimal(sheet, r, headerMap, "merchantcommissionamount", out var merchantCommission, out var commissionErr))
+                        errors.Add(new ExcelImportRowError(r, "Merchant Commission Amount", commissionErr!));
+                    else if (merchantCommission < 0m)
+                        errors.Add(new ExcelImportRowError(r, "Merchant Commission Amount", "Merchant Commission Amount cannot be negative."));
+
+                    var merchantRoute = MerchantPaymentRoutes.Normalize(merchantRouteRaw);
+                    if (!string.IsNullOrWhiteSpace(merchantRouteRaw) && merchantRoute == null)
+                        errors.Add(new ExcelImportRowError(r, "Merchant Payment Route",
+                            $"Must be {MerchantPaymentRoutes.MerchantPaysBusiness} or {MerchantPaymentRoutes.MerchantPaysPartyDirectly}."));
+
+                    if (merchantRoute != null || merchantCommission.HasValue)
+                    {
+                        if (string.IsNullOrWhiteSpace(merchant) || merchantRoute == null || !merchantCommission.HasValue)
+                            errors.Add(new ExcelImportRowError(r, "Merchant Payment",
+                                "Merchant, Merchant Payment Route, and Merchant Commission Amount must all be provided."));
+                        if (!limitUsed || !deduction.HasValue)
+                            errors.Add(new ExcelImportRowError(r, "Merchant Payment",
+                                "Merchant-account swipes require Limit Used = Yes and a Deduction amount."));
+                    }
+
+                    if (deduction.HasValue && swipeAmount.HasValue && deduction > swipeAmount)
+                        errors.Add(new ExcelImportRowError(r, "Deduction",
+                            "Deduction cannot exceed Swipe Amount (the card limit)."));
 
                     if (!TryGetOptionalDate(sheet, r, headerMap, "date", out var date, out var dateErr))
                         errors.Add(new ExcelImportRowError(r, "Date", dateErr!));
@@ -263,12 +300,15 @@ namespace CardApplicationAPI.Services.Implementations
                         CardName = cardName ?? string.Empty,
                         CardNumber = cardNumber ?? string.Empty,
                         Deduction = deduction,
+                        SwipeAmount = swipeAmount,
                         Profit = profit,
                         limitUsed = limitUsed,
                         IMEI = imei,
                         Model = model,
                         POS = pos,
                         Merchant = merchant,
+                        MerchantPaymentRoute = merchantRoute,
+                        MerchantCommissionAmount = merchantCommission,
                         SwipePerson = swipePerson,
                         Remarks = remarks,
                         AdditionalInfo = additionalInfo
@@ -478,23 +518,31 @@ namespace CardApplicationAPI.Services.Implementations
 
             using var workbook = new XLWorkbook();
             var sheet = workbook.Worksheets.Add("CardSwipes");
-            var exportHeaders = CardHeaders.Concat(["Is Settled", "Settled At"]).ToArray();
-            var widths = new double[] { 15, 24, 18, 22, 24, 16, 15, 17, 22, 20, 14, 22, 18, 34, 28, 14, 20 };
-            ApplyColumnSetup(sheet, widths, textCols: [5, 9], dateCols: [1, 17], moneyCols: [6, 7]);
+            var exportHeaders = CardHeaders.Concat(["Is Settled", "Settled At", "Merchant Is Settled", "Merchant Settled At"]).ToArray();
+            var widths = new double[] { 15, 24, 18, 22, 24, 16, 16, 15, 17, 22, 20, 14, 22, 30, 20, 18, 34, 28, 14, 20, 22, 24 };
+            ApplyColumnSetup(sheet, widths, textCols: [5, 10], dateCols: [1, 20, 22], moneyCols: [6, 7, 8, 15]);
             WriteStyledHeaders(sheet, exportHeaders);
 
             var rowIndex = 2;
             foreach (var item in rows)
             {
                 WriteCardRow(sheet, rowIndex, item);
-                sheet.Cell(rowIndex, 16).Value = item.IsSettled ? "Yes" : "No";
-                sheet.Cell(rowIndex, 16).Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
-                sheet.Cell(rowIndex, 16).Style.Border.OutsideBorderColor = XLColor.FromHtml("#BFBFBF");
+                sheet.Cell(rowIndex, 19).Value = item.IsSettled ? "Yes" : "No";
+                sheet.Cell(rowIndex, 19).Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
+                sheet.Cell(rowIndex, 19).Style.Border.OutsideBorderColor = XLColor.FromHtml("#BFBFBF");
                 if (item.SettledAt.HasValue)
-                    sheet.Cell(rowIndex, 17).Value = item.SettledAt.Value;
-                sheet.Cell(rowIndex, 17).Style.NumberFormat.Format = "yyyy-mm-dd";
-                sheet.Cell(rowIndex, 17).Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
-                sheet.Cell(rowIndex, 17).Style.Border.OutsideBorderColor = XLColor.FromHtml("#BFBFBF");
+                    sheet.Cell(rowIndex, 20).Value = item.SettledAt.Value;
+                sheet.Cell(rowIndex, 20).Style.NumberFormat.Format = "yyyy-mm-dd";
+                sheet.Cell(rowIndex, 20).Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
+                sheet.Cell(rowIndex, 20).Style.Border.OutsideBorderColor = XLColor.FromHtml("#BFBFBF");
+                sheet.Cell(rowIndex, 21).Value = item.MerchantIsSettled ? "Yes" : "No";
+                sheet.Cell(rowIndex, 21).Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
+                sheet.Cell(rowIndex, 21).Style.Border.OutsideBorderColor = XLColor.FromHtml("#BFBFBF");
+                if (item.MerchantSettledAt.HasValue)
+                    sheet.Cell(rowIndex, 22).Value = item.MerchantSettledAt.Value;
+                sheet.Cell(rowIndex, 22).Style.NumberFormat.Format = "yyyy-mm-dd";
+                sheet.Cell(rowIndex, 22).Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
+                sheet.Cell(rowIndex, 22).Style.Border.OutsideBorderColor = XLColor.FromHtml("#BFBFBF");
                 rowIndex++;
             }
 
@@ -817,17 +865,20 @@ namespace CardApplicationAPI.Services.Implementations
             sheet.Cell(row, 4).Value = item.CardName;
             sheet.Cell(row, 5).Value = item.CardNumber;
             if (item.Deduction.HasValue) sheet.Cell(row, 6).Value = item.Deduction.Value;
-            if (item.Profit.HasValue) sheet.Cell(row, 7).Value = item.Profit.Value;
-            sheet.Cell(row, 8).Value = item.limitUsed ? "Yes" : "No";
-            sheet.Cell(row, 9).Value = item.IMEI ?? string.Empty;
-            sheet.Cell(row, 10).Value = item.Model ?? string.Empty;
-            sheet.Cell(row, 11).Value = item.POS ?? string.Empty;
-            sheet.Cell(row, 12).Value = item.Merchant ?? string.Empty;
-            sheet.Cell(row, 13).Value = item.SwipePerson ?? string.Empty;
-            sheet.Cell(row, 14).Value = item.Remarks ?? string.Empty;
-            sheet.Cell(row, 15).Value = item.AdditionalInfo ?? string.Empty;
+            if (item.SwipeAmount.HasValue) sheet.Cell(row, 7).Value = item.SwipeAmount.Value;
+            if (item.Profit.HasValue) sheet.Cell(row, 8).Value = item.Profit.Value;
+            sheet.Cell(row, 9).Value = item.limitUsed ? "Yes" : "No";
+            sheet.Cell(row, 10).Value = item.IMEI ?? string.Empty;
+            sheet.Cell(row, 11).Value = item.Model ?? string.Empty;
+            sheet.Cell(row, 12).Value = item.POS ?? string.Empty;
+            sheet.Cell(row, 13).Value = item.Merchant ?? string.Empty;
+            sheet.Cell(row, 14).Value = item.MerchantPaymentRoute ?? string.Empty;
+            if (item.MerchantCommissionAmount.HasValue) sheet.Cell(row, 15).Value = item.MerchantCommissionAmount.Value;
+            sheet.Cell(row, 16).Value = item.SwipePerson ?? string.Empty;
+            sheet.Cell(row, 17).Value = item.Remarks ?? string.Empty;
+            sheet.Cell(row, 18).Value = item.AdditionalInfo ?? string.Empty;
 
-            var range = sheet.Range(row, 1, row, 15);
+            var range = sheet.Range(row, 1, row, 18);
             range.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
             range.Style.Border.InsideBorder = XLBorderStyleValues.Thin;
             range.Style.Border.OutsideBorderColor = XLColor.FromHtml("#BFBFBF");

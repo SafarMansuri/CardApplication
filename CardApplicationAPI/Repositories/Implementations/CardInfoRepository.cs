@@ -75,12 +75,17 @@ namespace CardApplicationAPI.Repositories.Implementations
                 "cardname" => asc ? query.OrderBy(x => x.CardName).ThenBy(x => x.Id) : query.OrderByDescending(x => x.CardName).ThenByDescending(x => x.Id),
                 "cardnumber" => asc ? query.OrderBy(x => x.CardNumber).ThenBy(x => x.Id) : query.OrderByDescending(x => x.CardNumber).ThenByDescending(x => x.Id),
                 "bankname" => asc ? query.OrderBy(x => x.BankName).ThenBy(x => x.Id) : query.OrderByDescending(x => x.BankName).ThenByDescending(x => x.Id),
+                "swipeamount" => asc ? query.OrderBy(x => x.SwipeAmount).ThenBy(x => x.Id) : query.OrderByDescending(x => x.SwipeAmount).ThenByDescending(x => x.Id),
                 "deduction" => asc ? query.OrderBy(x => x.Deduction).ThenBy(x => x.Id) : query.OrderByDescending(x => x.Deduction).ThenByDescending(x => x.Id),
                 "profit" => asc ? query.OrderBy(x => x.Profit).ThenBy(x => x.Id) : query.OrderByDescending(x => x.Profit).ThenByDescending(x => x.Id),
                 "pos" => asc ? query.OrderBy(x => x.POS).ThenBy(x => x.Id) : query.OrderByDescending(x => x.POS).ThenByDescending(x => x.Id),
                 "model" => asc ? query.OrderBy(x => x.Model).ThenBy(x => x.Id) : query.OrderByDescending(x => x.Model).ThenByDescending(x => x.Id),
                 "swipeperson" => asc ? query.OrderBy(x => x.SwipePerson).ThenBy(x => x.Id) : query.OrderByDescending(x => x.SwipePerson).ThenByDescending(x => x.Id),
                 "merchant" => asc ? query.OrderBy(x => x.Merchant).ThenBy(x => x.Id) : query.OrderByDescending(x => x.Merchant).ThenByDescending(x => x.Id),
+                "merchantpaymentroute" => asc ? query.OrderBy(x => x.MerchantPaymentRoute).ThenBy(x => x.Id) : query.OrderByDescending(x => x.MerchantPaymentRoute).ThenByDescending(x => x.Id),
+                "merchantcommissionamount" => asc ? query.OrderBy(x => x.MerchantCommissionAmount).ThenBy(x => x.Id) : query.OrderByDescending(x => x.MerchantCommissionAmount).ThenByDescending(x => x.Id),
+                "merchantissettled" => asc ? query.OrderBy(x => x.MerchantIsSettled).ThenBy(x => x.Id) : query.OrderByDescending(x => x.MerchantIsSettled).ThenByDescending(x => x.Id),
+                "merchantsettledat" => asc ? query.OrderBy(x => x.MerchantSettledAt).ThenBy(x => x.Id) : query.OrderByDescending(x => x.MerchantSettledAt).ThenByDescending(x => x.Id),
                 "limitused" => asc ? query.OrderBy(x => x.limitUsed).ThenBy(x => x.Id) : query.OrderByDescending(x => x.limitUsed).ThenByDescending(x => x.Id),
                 "issettled" => asc ? query.OrderBy(x => x.IsSettled).ThenBy(x => x.Id) : query.OrderByDescending(x => x.IsSettled).ThenByDescending(x => x.Id),
                 "settledat" => asc ? query.OrderBy(x => x.SettledAt).ThenBy(x => x.Id) : query.OrderByDescending(x => x.SettledAt).ThenByDescending(x => x.Id),
@@ -103,6 +108,7 @@ namespace CardApplicationAPI.Repositories.Implementations
             entity.Createdat = DateTime.UtcNow;
             entity.Updatedat = DateTime.UtcNow;
             entity.PartyName = entity.PartyName!.Trim();
+            entity.Merchant = string.IsNullOrWhiteSpace(entity.Merchant) ? null : entity.Merchant.Trim();
 
             _context.CardInfo.Add(entity);
             await _context.SaveChangesAsync();
@@ -119,13 +125,14 @@ namespace CardApplicationAPI.Repositories.Implementations
             if (existing == null)
                 throw new KeyNotFoundException($"CardInfo with ID {model.Id} not found");
 
-            if (existing.IsSettled)
+            if (existing.IsSettled || existing.MerchantIsSettled)
                 throw new InvalidOperationException("Settled card info cannot be updated.");
 
             var oldPartyName = existing.PartyName;
 
             existing.CardName = model.CardName;
             existing.CardNumber = model.CardNumber;
+            existing.SwipeAmount = model.SwipeAmount;
             existing.IMEI = model.IMEI;
             existing.PartyName = model.PartyName;
             existing.Deduction = model.Deduction;
@@ -138,8 +145,11 @@ namespace CardApplicationAPI.Repositories.Implementations
             existing.BankName = model.BankName;
             existing.Model = model.Model;
             existing.Merchant = model.Merchant;
+            existing.MerchantPaymentRoute = model.MerchantPaymentRoute;
+            existing.MerchantCommissionAmount = model.MerchantCommissionAmount;
             existing.SwipePerson = model.SwipePerson;
             existing.PartyName = model.PartyName!.Trim();
+            existing.Merchant = string.IsNullOrWhiteSpace(model.Merchant) ? null : model.Merchant.Trim();
             existing.Updatedat = DateTime.UtcNow;
 
             await _context.SaveChangesAsync();
@@ -160,7 +170,7 @@ namespace CardApplicationAPI.Repositories.Implementations
                 await transaction.RollbackAsync();
                 return false;
             }
-            if (entity.IsSettled)
+            if (entity.IsSettled || entity.MerchantIsSettled)
                 throw new InvalidOperationException("Settled card info cannot be deleted.");
 
             var partyName = entity.PartyName;
@@ -176,6 +186,36 @@ namespace CardApplicationAPI.Repositories.Implementations
             return await _context.CardInfo.AnyAsync(u => u.Id == id);
         }
 
+        public async Task<CardInfo?> MarkPartyPaidDirectlyAsync(int id, CancellationToken cancellationToken = default)
+        {
+            await using var transaction = await _context.Database.BeginTransactionAsync(
+                System.Data.IsolationLevel.Serializable, cancellationToken);
+            var entity = await _context.CardInfo
+                .FromSqlInterpolated($"SELECT * FROM [CardInfo] WITH (UPDLOCK, ROWLOCK) WHERE [Id] = {id}")
+                .FirstOrDefaultAsync(cancellationToken);
+            if (entity == null)
+                return null;
+
+            if (!string.Equals(entity.MerchantPaymentRoute, MerchantPaymentRoutes.MerchantPaysPartyDirectly, StringComparison.Ordinal) ||
+                !entity.limitUsed ||
+                entity.Deduction == null)
+            {
+                throw new InvalidOperationException("Only classified direct-to-party merchant swipes can be settled through this action.");
+            }
+
+            if (entity.IsSettled)
+                throw new InvalidOperationException("This party swipe has already been settled.");
+
+            entity.IsSettled = true;
+            entity.SettledAt = null;
+            entity.Updatedat = DateTime.UtcNow;
+            await _context.SaveChangesAsync(cancellationToken);
+            await SyncPaymentInfoForPartyAsync(entity.PartyName, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            return MapToModel(entity);
+        }
+
 
         internal static CardInfo MapToModel(CardInfoEntity entity)
         {
@@ -184,6 +224,7 @@ namespace CardApplicationAPI.Repositories.Implementations
                 Id = entity.Id,
                 CardName = entity.CardName,
                 CardNumber = entity.CardNumber,
+                SwipeAmount = entity.SwipeAmount,
                 IMEI = entity.IMEI,
                 PartyName = entity.PartyName,
                 Deduction = entity.Deduction,
@@ -196,6 +237,10 @@ namespace CardApplicationAPI.Repositories.Implementations
                 BankName = entity.BankName,
                 Model = entity.Model,
                 Merchant = entity.Merchant,
+                MerchantPaymentRoute = entity.MerchantPaymentRoute,
+                MerchantCommissionAmount = entity.MerchantCommissionAmount,
+                MerchantIsSettled = entity.MerchantIsSettled,
+                MerchantSettledAt = entity.MerchantSettledAt,
                 SwipePerson = entity.SwipePerson,
                 IsSettled = entity.IsSettled,
                 SettledAt = entity.SettledAt,
@@ -211,6 +256,7 @@ namespace CardApplicationAPI.Repositories.Implementations
                 Id = model.Id,
                 CardName = model.CardName,
                 CardNumber = model.CardNumber,
+                SwipeAmount = model.SwipeAmount,
                 IMEI = model.IMEI,
                 PartyName = model.PartyName,
                 Deduction = model.Deduction,
@@ -223,6 +269,10 @@ namespace CardApplicationAPI.Repositories.Implementations
                 BankName = model.BankName,
                 Model = model.Model,
                 Merchant = model.Merchant,
+                MerchantPaymentRoute = model.MerchantPaymentRoute,
+                MerchantCommissionAmount = model.MerchantCommissionAmount,
+                MerchantIsSettled = false,
+                MerchantSettledAt = null,
                 SwipePerson = model.SwipePerson,
                 IsSettled = false,
                 SettledAt = null,
@@ -232,7 +282,7 @@ namespace CardApplicationAPI.Repositories.Implementations
 
         }
 
-        private async Task SyncPaymentInfoForPartyAsync(string? partyName)
+        private async Task SyncPaymentInfoForPartyAsync(string? partyName, CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(partyName))
                 return;
@@ -242,16 +292,16 @@ namespace CardApplicationAPI.Repositories.Implementations
                 .Where(x => x.PartyName == partyName && x.limitUsed)
                 .OrderByDescending(x => x.Date)
                 .ThenByDescending(x => x.Id)
-                .ToListAsync();
+                .ToListAsync(cancellationToken);
 
             var existingSummary = await _context.PaymentInfo
-                .FirstOrDefaultAsync(x => x.PartyName == partyName);
+                .FirstOrDefaultAsync(x => x.PartyName == partyName, cancellationToken);
 
             if (entries.Count == 0)
             {
                 if (existingSummary != null)
                     _context.PaymentInfo.Remove(existingSummary);
-                await _context.SaveChangesAsync();
+                await _context.SaveChangesAsync(cancellationToken);
                 return;
             }
 
@@ -284,7 +334,7 @@ namespace CardApplicationAPI.Repositories.Implementations
                 _context.PaymentInfo.Add(summary);
             }
 
-            await _context.SaveChangesAsync();
+            await _context.SaveChangesAsync(cancellationToken);
         }
     }
 }

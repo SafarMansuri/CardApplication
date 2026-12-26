@@ -40,12 +40,17 @@ BEGIN TRY
         [IMEI] nvarchar(100) NULL,
         [PartyName] nvarchar(150) NOT NULL,
         [Deduction] decimal(18,2) NULL,
+        [SwipeAmount] decimal(18,2) NULL,
         [Profit] decimal(18,2) NULL,
         [Date] datetime2 NULL,
         [POS] nvarchar(max) NULL,
         [Model] nvarchar(200) NULL,
         [SwipePerson] nvarchar(150) NULL,
         [Merchant] nvarchar(200) NULL,
+        [MerchantPaymentRoute] nvarchar(30) NULL,
+        [MerchantCommissionAmount] decimal(18,2) NULL,
+        [MerchantIsSettled] bit NOT NULL DEFAULT CAST(0 AS bit),
+        [MerchantSettledAt] datetime2 NULL,
         [Remarks] nvarchar(max) NULL,
         [limitUsed] bit NOT NULL,
         [AdditionalInfo] nvarchar(max) NULL,
@@ -251,12 +256,14 @@ BEGIN TRY
         (N'20260928120000_AddPartyPaymentSummaries', N'10.0.12'),
         (N'20261010141315_AddPartyPaymentSettlement', N'10.0.12'),
         (N'20261010160000_AddStockPaymentClassificationAndHistory', N'10.0.12'),
-        (N'20261122120000_AddExcelImportFiles', N'10.0.12');
+        (N'20261122120000_AddExcelImportFiles', N'10.0.12'),
+        (N'20261223100000_AddCardInfoSwipeAmount', N'10.0.12'),
+        (N'20261223110000_AddMerchantPaymentAccounts', N'10.0.12');
 
     COMMIT TRANSACTION;
 
     SELECT DB_NAME() AS [DatabaseName],
-           N'Created 11 application tables and EF migration baseline through 20261122120000. No users or business data were seeded.' AS [Result];
+           N'Created 11 application tables and EF migration baseline through 20261223110000. No users or business data were seeded.' AS [Result];
 END TRY
 BEGIN CATCH
     IF XACT_STATE() <> 0

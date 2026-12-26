@@ -20,6 +20,8 @@ public sealed class HttpContractTests : ApiTestBase
         "GET /api/Users", "GET /api/Users/summary", "GET /api/Users/{id}", "POST /api/Users", "PUT /api/Users/{id}", "DELETE /api/Users/{id}",
         "GET /api/CardInfo", "GET /api/CardInfo/import-template", "POST /api/CardInfo/import", "GET /api/CardInfo/export",
         "GET /api/CardInfo/{id:int}", "POST /api/CardInfo", "PUT /api/CardInfo/{id}", "DELETE /api/CardInfo/{id}",
+        "PATCH /api/CardInfo/{id:int}/mark-party-paid-directly",
+        "GET /api/MerchantPayment/summary", "GET /api/MerchantPayment/transactions", "PATCH /api/MerchantPayment/mark-paid",
         "GET /api/PaymentInfo", "GET /api/PaymentInfo/analytics", "GET /api/PaymentInfo/{id:int}",
         "GET /api/PaymentInfo/{id:int}/transactions", "GET /api/PaymentInfo/{id:int}/history", "PATCH /api/PaymentInfo/{id}/mark-paid",
         "GET /api/StockItem", "GET /api/StockItem/import-template", "POST /api/StockItem/import", "GET /api/StockItem/export",
@@ -65,10 +67,11 @@ public sealed class HttpContractTests : ApiTestBase
     public async Task UserCannotManageUsersOrSettlePayments_ButCanReadBusinessData()
     {
         using var user = await AsRole("User");
-        foreach (var route in Routes.Where(x => x.Contains("/api/Users") || x.Contains("/api/Dashboard") || x.Contains("/mark-paid") || x.Contains("/settle") || x.Contains("/reset")))
+        foreach (var route in Routes.Where(x => x.Contains("/api/Users") || x.Contains("/api/Dashboard") || x.Contains("/mark-paid") || x.Contains("/mark-party-paid") || x.Contains("/settle") || x.Contains("/reset")))
         {
             var split = route.Split(' ', 2);
-            await Send(new HttpMethod(split[0]), split[1].Replace("{id}", "1"), status: HttpStatusCode.Forbidden, client: user);
+            var path = System.Text.RegularExpressions.Regex.Replace(split[1], "\\{[^}]+\\}", "1");
+            await Send(new HttpMethod(split[0]), path, status: HttpStatusCode.Forbidden, client: user);
         }
         await Send(HttpMethod.Get, "/api/CardInfo", client: user);
         using var master = await AsRole("Master");

@@ -18,6 +18,7 @@ namespace CardApplicationAPI.Repositories.Interfaces
         Task<CardInfo> UpdateAsync(CardInfo model);
         Task<bool> DeleteAsync(int id);
         Task<bool> ExistsAsync(int id);
+        Task<CardInfo?> MarkPartyPaidDirectlyAsync(int id, CancellationToken cancellationToken = default);
         
     }
 }

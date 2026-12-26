@@ -28,6 +28,6 @@ namespace CardApplicationAPI.Repositories.Interfaces
             string? sortDir = null,
             int topCount = 5,
             ResolvedDateFilter? dateFilter = null);
-        Task<PaymentInfo?> MarkPaidAsync(int id, int paidByUserId, string paidByUsername);
+        Task<PaymentInfo?> MarkPaidAsync(int id, int paidByUserId, string paidByUsername, CancellationToken cancellationToken = default);
     }
 }

@@ -224,13 +224,14 @@ Query parameters:
 - `search` (optional, case-insensitive contains match on `partyName`, `cardNumber`, `bankName`, `cardName`)
 - `isSettled` (optional, `true` or `false`)
 - `limitUsed` (optional, `true` or `false`)
-- `sortBy` (optional, one of `id`, `date`, `partyName`, `cardName`, `cardNumber`, `bankName`, `deduction`, `profit`, `pos`, `model`, `swipePerson`, `merchant`, `limitUsed`, `isSettled`, `settledAt`, `createdat`, `updatedat`)
+- `sortBy` (optional, one of `id`, `date`, `partyName`, `cardName`, `cardNumber`, `bankName`, `swipeAmount`, `deduction`, `profit`, `pos`, `model`, `swipePerson`, `merchant`, `merchantPaymentRoute`, `merchantCommissionAmount`, `merchantIsSettled`, `merchantSettledAt`, `limitUsed`, `isSettled`, `settledAt`, `createdat`, `updatedat`)
 - `sortDir` (optional, `asc` or `desc`, default `desc`)
 - Shared date filter parameters (`fromDate`, `toDate`, `datePreset`, `tzOffsetMinutes`, `dateField` — default `date`, allowed: `date`, `settledAt`, `createdAt`)
 
 Example: `/api/CardInfo?pageNumber=1&pageSize=20&search=hdfc&isSettled=false&sortBy=date&sortDir=desc`
 
 The response `resultObject` contains `items` and `pagination` metadata (`totalCount`, `pageSize`, `currentPage`, `totalPages`, `hasNext`, `hasPrevious`).
+CardInfo list/detail responses and party transaction responses include `swipeAmount` (the card's credit limit), merchant account fields, and independent party/merchant settlement states.
 
 ### GET /api/CardInfo/{id}
 
@@ -250,12 +251,15 @@ Request body example:
   "cardNumber": "1234 5678 9012 3456",
   "imei": "76867hasd8",
   "partyName": "Vendor A",
+  "swipeAmount": 10000.00,
   "deduction": 250.00,
   "profit": 25.00,
   "date": "2026-09-24T00:00:00",
   "pos": "POS-01",
   "model": "Phone model",
   "merchant": "Merchant name",
+  "merchantPaymentRoute": "MerchantPaysBusiness",
+  "merchantCommissionAmount": 50.00,
   "swipePerson": "Person name",
   "remarks": "Card issued",
   "limitUsed": true,
@@ -264,7 +268,9 @@ Request body example:
 }
 ```
 
-`cardName`, `cardNumber`, and `partyName` are required. `imei` is text so it can contain letters and digits. `deduction` and `profit` cannot be negative. Each PartyName's CardInfo entries are expected to share the same deduction and profit for summary calculations.
+`cardName`, `cardNumber`, and `partyName` are required. `imei` is text so it can contain letters and digits. `swipeAmount`, `deduction`, `profit`, and `merchantCommissionAmount` are optional non-negative decimal amounts. `swipeAmount` is the card credit limit; when both it and `deduction` are provided, `deduction` cannot exceed the limit. It remains informational and does not itself affect payment or profit calculations.
+
+Merchant accounting is enabled only when `merchant`, `merchantPaymentRoute`, and `merchantCommissionAmount` are all provided on a `limitUsed=true` swipe with a `deduction`. Supported route strings are `MerchantPaysBusiness` and `MerchantPaysPartyDirectly`. Legacy records containing only `merchant` are preserved but excluded from merchant payment summaries. New records begin with `merchantIsSettled=false`; settlement fields are server-managed.
 
 ### PUT /api/CardInfo/{id}
 
@@ -276,19 +282,25 @@ Delete card info record.
 
 ### GET /api/CardInfo/import-template
 
-Download the styled Excel import template (`CardSwipe_Import_Template.xlsx`) with bold 13pt yellow headers, sample rows, `Limit Used` (`Yes`/`No`) dropdown, and an `Instructions` sheet.
+Download the styled Excel import template (`CardSwipe_Import_Template.xlsx`) with bold 13pt yellow headers, sample rows, `Limit Used` (`Yes`/`No`) dropdown, separate `Swipe Amount` card-limit, merchant route and commission columns, and an `Instructions` sheet.
 
 ### POST /api/CardInfo/import
 
 Upload a `.xlsx` file (`multipart/form-data`, form field name `file`, max 10 MB, max 5,000 rows) to bulk-insert card swipes.
 
-- **All-or-nothing validation**: Every row is validated before any insert. If any row has an error, HTTP `400` is returned with `resultObject.errors` (`[{ rowNumber, column, message }]`) and **0 rows** are saved.
+- **All-or-nothing validation**: Every row is validated before any insert, including amount/limit and merchant-account fields. If any row has an error, HTTP `400` is returned with `resultObject.errors` (`[{ rowNumber, column, message }]`) and **0 rows** are saved.
 - **Automatic sync & archival**: On success, all rows are inserted, affected parties' `PaymentInfo` summaries are synchronized (respecting `limitUsed = true`), and the original `.xlsx` file is archived in `ExcelImportFiles` for future download.
 - Response `resultObject`: `{ importFileId, module, fileName, fileSizeBytes, rowsImported, uploadedByUserId, uploadedByUsername, uploadedAt, errors }`.
 
 ### GET /api/CardInfo/export
 
-Export live `CardInfo` rows to a styled `.xlsx` workbook. Supports the same optional query filters as `GET /api/CardInfo` (`search`, `isSettled`, `limitUsed`, `sortBy`, `sortDir`, plus shared date filter parameters with `dateField` in `date`, `settledAt`, `createdAt`).
+Export live `CardInfo` rows, merchant account fields, and both settlement states to a styled `.xlsx` workbook. Supports the same optional query filters as `GET /api/CardInfo` (`search`, `isSettled`, `limitUsed`, `sortBy`, `sortDir`, plus shared date filter parameters with `dateField` in `date`, `settledAt`, `createdAt`).
+
+### PATCH /api/CardInfo/{id}/mark-party-paid-directly
+
+Required role: `Admin` or `Master`.
+
+Marks the full party amount for one classified `MerchantPaysPartyDirectly` swipe as settled after the merchant has paid the party. The action accepts no amount, sets `isSettled=true` and leaves `settledAt=null`, so it does not create a party payment-history batch or change party-payment audit fields. The merchant commission is settled separately through `MerchantPayment`. Returns 404 when the card is missing and 409 when the swipe is not an eligible direct-route swipe or is already settled.
 
 Creating, updating, or deleting CardInfo recalculates the corresponding party's PaymentInfo summary in the same database transaction. Only swipes with `"limitUsed": true` create or contribute to `PaymentInfo` and `mark-paid` settlement; swipes with `"limitUsed": false` (the default if omitted) remain in `CardInfo` and count in Dashboard `totalSwipes` / `totalPartyProfit`, stay editable/deletable, and do not add to pending party payments. If a CardInfo record moves to another PartyName, both the old and new party summaries are recalculated.
 
@@ -298,7 +310,7 @@ Creating, updating, or deleting CardInfo recalculates the corresponding party's 
 
 Base route: /api/PaymentInfo
 
-PaymentInfo is a lifetime party-level summary maintained automatically from CardInfo rows where `limitUsed = true`. There is one row per PartyName with at least one `limitUsed = true` swipe. New `limitUsed = true` swipes begin pending; an Admin or Master can settle all currently pending `limitUsed = true` swipes. Settled CardInfo rows cannot be updated or deleted, while `limitUsed = false` swipes are excluded from `PaymentInfo` and `mark-paid` and remain editable/deletable.
+PaymentInfo is a lifetime party-level summary maintained automatically from CardInfo rows where `limitUsed = true`. There is one row per PartyName with at least one `limitUsed = true` swipe. New `limitUsed = true` swipes begin pending. The Admin/Master party `mark-paid` action settles pending swipes for which the business pays the party; direct-to-party merchant swipes must instead be settled with `PATCH /api/CardInfo/{id}/mark-party-paid-directly`. Settled CardInfo rows cannot be updated or deleted, while `limitUsed = false` swipes are excluded from `PaymentInfo` and settlement and remain editable/deletable.
 
 ### GET /api/PaymentInfo
 
@@ -361,7 +373,44 @@ Each history item contains `settledAt`, `swipeCount`, `uniqueCardsCount`, `amoun
 
 Required role: `Admin` or `Master`.
 
-Atomically settles every currently pending CardInfo row in the selected party summary. The API sets pending amount to zero, updates paid amount to the lifetime total, and records the UTC payment time and authenticated JWT user. No request body is required. A missing summary returns 404; a summary with no pending amount returns 409. A later CardInfo swipe preserves the previous paid amount and reopens only that new value as pending.
+Atomically settles all currently pending business-paid CardInfo rows in the selected party summary. Direct-to-party merchant rows are deliberately excluded and remain pending until settled through the direct-party action. The API updates paid/pending balances and records the UTC payment time and authenticated JWT user for the business-paid batch. No request body is required. A missing summary returns 404; no business-paid pending rows returns 409. A later CardInfo swipe preserves prior paid amount and reopens only the new value as pending.
+
+---
+
+## Merchant Payment
+
+Base route: `/api/MerchantPayment`
+
+Merchant accounts are derived from classified CardInfo swipes with `merchant`, `merchantPaymentRoute`, `merchantCommissionAmount`, `deduction`, and `limitUsed=true`. Merchant-only legacy rows are not classified and are omitted. Party and merchant settlement statuses are independent.
+
+Per swipe, the merchant's amount due is:
+
+- `MerchantPaysBusiness`: `deduction + merchantCommissionAmount`. The business later pays the party through the party settlement flow.
+- `MerchantPaysPartyDirectly`: `merchantCommissionAmount`. The merchant pays the party directly; the party swipe's `deduction` is marked paid separately using `/api/CardInfo/{id}/mark-party-paid-directly`.
+
+`swipeAmount` is the card credit limit, not the purchase amount, and is not used in either formula. Merchant settlements are full-only: no amount can be supplied, and one action settles every currently pending classified swipe for the merchant. Partial merchant settlements are not supported.
+
+### GET /api/MerchantPayment/summary
+
+Get paginated merchant balances. Accepts `pageNumber` (default `1`) and `pageSize` (default `10`, maximum `100`).
+
+Each item contains `merchantName`, `swipeCount`, `totalAmountUsed`, `totalCommission`, `businessRouteAmountDue`, `directRouteCommissionDue`, `totalAmountDue`, `paidAmount`, `pendingAmount`, `paidCommission`, `pendingCommission`, and `paymentStatus`.
+
+For example, a business-route swipe with `deduction=1000` and `merchantCommissionAmount=50` creates merchant due of `1050`; a direct-route swipe with `deduction=2000` and commission `75` creates merchant due of `75` and a separate party obligation of `2000`.
+
+### GET /api/MerchantPayment/transactions
+
+Get paginated classified merchant swipe records. Requires `merchantName`; also accepts `pageNumber` and `pageSize`. The returned CardInfo items include `merchantIsSettled` and `merchantSettledAt` as well as the existing party settlement fields.
+
+Example: `/api/MerchantPayment/transactions?merchantName=Merchant%20One&pageNumber=1&pageSize=20`
+
+### PATCH /api/MerchantPayment/mark-paid
+
+Required role: `Admin` or `Master`.
+
+Requires the `merchantName` query parameter; no request body or payment amount is accepted. Atomically marks all currently pending classified merchant swipes for that merchant as settled and returns the updated summary. A missing classified merchant returns 404; a merchant with no pending amount returns 409. This settles the merchant's amount only and does not mark the party paid. For direct-route transactions, use the separate party action once the full party amount is paid.
+
+Example: `PATCH /api/MerchantPayment/mark-paid?merchantName=Merchant%20One`
 
 ---
 
@@ -873,9 +922,13 @@ This API has these modules:
 - Auth
 - Users
 - Card info
+- Merchant payments
+- Payment info (party summaries, analytics, settlement)
 - Stock items and stock payment
 - Cash ledger
 - Bank accounts and bank transactions
+- Excel imports archive
+- Dashboard
 - Weather forecast sample
 
-Together, these modules cover stock movement, derived payment summaries, cash movement, and movements across multiple bank accounts. `PaymentInfo` and `StockPaymentInfo` are read-only derived data; `CashLedger` remains a separate legacy cash ledger.
+Together, these modules cover card swipe tracking with merchant accounting, derived party and merchant payment summaries, stock movement with payment obligations, cash movement, movements across multiple bank accounts, and Excel bulk import/export. `PaymentInfo` and `StockPaymentInfo` are read-only derived data; `CashLedger` remains a separate legacy cash ledger.

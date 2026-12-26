@@ -1,0 +1,71 @@
+@host = https://localhost:7154
+@token = paste-an-Admin-or-Master-JWT-here
+@merchantName = Merchant Route Test
+@merchantNameQuery = Merchant%20Route%20Test
+
+### Create a swipe where the merchant pays the business
+# Merchant due: ₹1,000 deduction + ₹50 commission = ₹1,050.
+# The business still owes ₹1,000 to this party.
+# @name businessRouteSwipe
+POST {{host}}/api/CardInfo
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "cardName": "Merchant Test Card",
+  "cardNumber": "MERCHANT-BUSINESS-001",
+  "partyName": "Merchant Business Route Party",
+  "bankName": "HDFC",
+  "deduction": 1000.00,
+  "swipeAmount": 5000.00,
+  "profit": 100.00,
+  "limitUsed": true,
+  "merchant": "{{merchantName}}",
+  "merchantPaymentRoute": "MerchantPaysBusiness",
+  "merchantCommissionAmount": 50.00
+}
+
+### Create a swipe where the merchant pays the party directly
+# Merchant due: ₹75 commission. Merchant pays ₹2,000 directly to the party.
+# @name directRouteSwipe
+POST {{host}}/api/CardInfo
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "cardName": "Merchant Test Card",
+  "cardNumber": "MERCHANT-DIRECT-001",
+  "partyName": "Merchant Direct Route Party",
+  "bankName": "HDFC",
+  "deduction": 2000.00,
+  "swipeAmount": 5000.00,
+  "profit": 150.00,
+  "limitUsed": true,
+  "merchant": "{{merchantName}}",
+  "merchantPaymentRoute": "MerchantPaysPartyDirectly",
+  "merchantCommissionAmount": 75.00
+}
+
+### Get merchant-level totals
+GET {{host}}/api/MerchantPayment/summary?pageNumber=1&pageSize=20
+Authorization: Bearer {{token}}
+Accept: application/json
+
+### Get this merchant's classified swipes
+GET {{host}}/api/MerchantPayment/transactions?merchantName={{merchantNameQuery}}&pageNumber=1&pageSize=20
+Authorization: Bearer {{token}}
+Accept: application/json
+
+### Mark the full direct-route party swipe as paid after confirming the party received ₹2,000
+PATCH {{host}}/api/CardInfo/{{directRouteSwipe.response.body.$.resultObject.id}}/mark-party-paid-directly
+Authorization: Bearer {{token}}
+
+### Settle every currently pending merchant amount in full
+# Settles ₹1,050 + ₹75 for these two example rows; does not mark the business-route party paid.
+PATCH {{host}}/api/MerchantPayment/mark-paid?merchantName={{merchantNameQuery}}
+Authorization: Bearer {{token}}
+
+### Verify final merchant balances
+GET {{host}}/api/MerchantPayment/summary?pageNumber=1&pageSize=20
+Authorization: Bearer {{token}}
+Accept: application/json
